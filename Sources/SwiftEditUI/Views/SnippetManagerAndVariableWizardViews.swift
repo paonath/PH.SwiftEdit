@@ -345,9 +345,12 @@ struct SnippetInspectorPaneView: View {
         }
     }
 
+    private static let previewCharacterLimit = 8_000
+
     private func inspectorBodyPreview(bodyText: String) -> some View {
         ScrollView {
-            Text(verbatim: bodyText.isEmpty ? "(Empty Markdown template body)" : bodyText)
+            // SwiftUI lays out a Text in one pass: a 1 MiB template would stall the sheet.
+            Text(verbatim: bodyText.isEmpty ? "(Empty Markdown template body)" : String(bodyText.prefix(Self.previewCharacterLimit)))
                 .appFont(.caption, monospaced: true)
                 .foregroundStyle(bodyText.isEmpty ? palette.secondaryForeground.swiftUIColor : palette.editorCanvasText.swiftUIColor)
                 .frame(maxWidth: .infinity, alignment: .topLeading)

@@ -151,17 +151,40 @@ public struct SnippetLibraryStore: Sendable {
 
     /// Performs on-demand case-insensitive full-text search across `name`, `description`, and all YAML frontmatter properties (`REQ-005`).
     public func searchFrontmatter(query: String, cachedEntries: [SnippetCacheEntry]? = nil) -> [SnippetCacheEntry] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else {
+        guard !Self.isBlankQuery(query) else {
             return cachedEntries ?? loadCache()
         }
-        return scanValidSnippetHeaders()
-            .filter { matchesFrontmatterQuery(header: $0, needle: needle) }
+        return filterHeaders(loadHeaders(), query: query)
+    }
+
+    /// Reads the bounded frontmatter header of every valid snippet, so a caller can filter repeatedly without disk I/O.
+    public func loadHeaders() -> [SnippetHeaderMetadata] {
+        scanValidSnippetHeaders()
+    }
+
+    /// In-memory counterpart of `searchFrontmatter` over headers returned by `loadHeaders()`.
+    public func filterHeaders(_ headers: [SnippetHeaderMetadata], query: String) -> [SnippetCacheEntry] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return headers
+            .filter { needle.isEmpty || matchesFrontmatterQuery(header: $0, needle: needle) }
             .map { SnippetCacheEntry(name: $0.name, description: $0.description) }
+    }
+
+    public static func isBlankQuery(_ query: String) -> Bool {
+        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }
 
 private extension SnippetLibraryStore {
+    /// A bounded prefix can end inside a multibyte UTF-8 scalar, which strict decoding rejects: cut back to the last newline.
+    static func trimmedToLineBoundary(_ prefix: Data) -> Data {
+        let isUTF16 = prefix.starts(with: [0xFF, 0xFE]) || prefix.starts(with: [0xFE, 0xFF])
+        guard prefix.count >= headerScanBytes, !isUTF16, let newline = prefix.lastIndex(of: 0x0A) else {
+            return prefix
+        }
+        return prefix.prefix(through: newline)
+    }
+
     static func isRawSymbolicLink(atPath path: String) -> Bool {
         ((try? FileManager.default.attributesOfItem(atPath: path))?[.type] as? FileAttributeType) == .typeSymbolicLink
     }
@@ -271,7 +294,7 @@ private extension SnippetLibraryStore {
                 withinScope: snippetsDirectoryURL
               ),
               !DocumentCodec.isBinaryPrefix(prefixData),
-              let decoded = try? DocumentCodec.decode(prefixData) else {
+              let decoded = try? DocumentCodec.decode(Self.trimmedToLineBoundary(prefixData)) else {
             return nil
         }
         return try? SnippetTemplateCodec.parseHeader(from: decoded.text, filename: entry.name)

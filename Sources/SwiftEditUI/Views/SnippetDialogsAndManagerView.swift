@@ -218,10 +218,7 @@ private extension SaveAsSnippetSheetView {
     }
 
     func appendVariableRow() {
-        let nextIndex = (model.snippetController.saveWizardState?.variables.count ?? 0) + 1
-        model.snippetController.saveWizardState?.variables.append(
-            SnippetVariableDefinition(name: "Var\(nextIndex)", type: .text)
-        )
+        model.snippetController.saveWizardState?.appendNewVariable()
     }
 
     func removeVariableRow(at index: Int) {
@@ -417,10 +414,7 @@ public struct InsertSnippetVariablesSheetView: View {
             },
             set: { newSec in
                 guard model.snippetController.insertPromptState?.fields.indices.contains(index) == true else { return }
-                let current = model.snippetController.insertPromptState?.fields[index].dateValue ?? Date()
-                if let updated = Calendar.current.date(bySetting: .second, value: min(max(0, newSec), 59), of: current) {
-                    model.snippetController.insertPromptState?.fields[index].dateValue = updated
-                }
+                model.snippetController.insertPromptState?.fields[index].setSeconds(newSec)
             }
         )
     }

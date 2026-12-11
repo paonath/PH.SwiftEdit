@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased] - 2026-12-11 UTC (adversarial review)
+
+### Changed
+
+- Snippet Manager search filters cached frontmatter instead of rescanning the folder on every keystroke; the template preview shows at most 8,000 characters
+
+### Fixed
+
+- Snippet variables written as a YAML sequence at column 0 are recognised, and Insert Variable keeps the existing indentation
+- Insert Variable no longer discards a non-empty inline `variables:` value
+- Snippets over 64 KiB no longer disappear from the list when a multibyte character straddles the header scan window
+- A snippet or variable is no longer inserted into another tab if the active tab changed while its dialog was open
+- Save as Snippet keeps a leading `---` block in non-Markdown files
+- Lowering the seconds of a `datetime` variable no longer advances the minute
+- Add Variable proposes unused names; closing Snippet Manager also closes its New Snippet prompt
+- The Git branch badge reflects an external checkout again
+
 ## [Unreleased] - 2026-12-11 UTC
 Branch: main | Spec: 044-snippet-manager-redesign-new-snippet-and-guided-variables
 

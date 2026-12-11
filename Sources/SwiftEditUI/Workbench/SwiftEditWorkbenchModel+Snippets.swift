@@ -160,11 +160,8 @@ extension SwiftEditWorkbenchModel {
     public func updateSnippetManagerSearchQuery(_ query: String) {
         guard var state = snippetController.managerState else { return }
         state.searchQuery = query
-        state.results = snippetController.store.searchFrontmatter(
-            query: query,
-            cachedEntries: snippetController.cachedSnippets
-        )
-        snippetController.reconcileSelectionAndPreview(on: &state)
+        state.results = snippetController.search(query)
+        snippetController.reconcileSelectionAndPreview(on: &state, reusingPreview: true)
         snippetController.managerState = state
     }
 
@@ -220,6 +217,7 @@ extension SwiftEditWorkbenchModel {
     /// Closes `Snippet Manager…` and restores editor focus.
     public func dismissSnippetManager() {
         snippetController.managerState = nil
+        snippetController.newSnippetPromptState = nil
         requestEditorFocus()
     }
 
@@ -250,7 +248,8 @@ extension SwiftEditWorkbenchModel {
                 document: document,
                 targetSelection: targetRange,
                 fields: fields,
-                removeEmptyVariables: false
+                removeEmptyVariables: false,
+                targetDocumentID: tabSession.activeTabID
             )
             return true
         } catch {
@@ -271,6 +270,10 @@ extension SwiftEditWorkbenchModel {
             timeZone: timeZone
         )
         snippetController.insertPromptState = nil
+        if let targetID = prompt.targetDocumentID, targetID != tabSession.activeTabID {
+            statusBannerMessage = "Snippet not inserted: the active tab changed."
+            return false
+        }
         let applied = applyRenderedSnippetBody(renderedBody, replacing: prompt.targetSelection)
         requestEditorFocus()
         return applied
@@ -328,7 +331,9 @@ extension SwiftEditWorkbenchModel {
             return false
         }
         snippetController.managerState = nil
-        return insertSnippetHere(named: selectedName)
+        let inserted = insertSnippetHere(named: selectedName)
+        requestEditorFocus()
+        return inserted
     }
 
     /// `true` when `New Snippet…` was opened standalone outside `Snippet Manager` (`REQ-007`).
@@ -446,7 +451,8 @@ extension SwiftEditWorkbenchModel {
             variableName: "",
             variableType: .text,
             targetSelection: targetRange,
-            existingVariables: declared
+            existingVariables: declared,
+            targetDocumentID: session.id
         )
         return true
     }
@@ -466,6 +472,7 @@ extension SwiftEditWorkbenchModel {
         guard canInsertSnippetTemplateVariable,
               var wizard = snippetController.insertVariableWizardState,
               let activeID = tabSession.activeTabID,
+              wizard.targetDocumentID == nil || wizard.targetDocumentID == activeID,
               var session = sessionsByID[activeID] else {
             return false
         }
@@ -490,7 +497,9 @@ extension SwiftEditWorkbenchModel {
             requestEditorFocus()
             return true
         } catch {
-            wizard.validationError = "Invalid variable name: start with a letter or underscore and use only ASCII letters, digits, '_', or '-' (max 64 chars)."
+            wizard.validationError = SnippetTemplateCodec.isValidVariableName(trimmedName)
+                ? "Cannot update the frontmatter: write `variables:` as a block list (max \(SnippetTemplateCodec.maxVariables) entries)."
+                : "Invalid variable name: start with a letter or underscore and use only ASCII letters, digits, '_', or '-' (max 64 chars)."
             snippetController.insertVariableWizardState = wizard
             return false
         }
@@ -506,8 +515,16 @@ extension SwiftEditWorkbenchModel {
 private extension SwiftEditWorkbenchModel {
     static func prepareInitialSaveWizardState(from session: DocumentSession, activeTitle: String) -> SaveAsSnippetWizardState {
         let suggestedFilename = activeTitle.lowercased().hasSuffix(".md") ? activeTitle : "\(activeTitle).md"
-        let parsedExisting = try? SnippetTemplateCodec.parseDocument(from: session.text, filename: suggestedFilename)
-        let cleanBody = parsedExisting?.body ?? SnippetTemplateCodec.stripLeadingFrontmatter(from: session.text)
+        // A leading `---` block is snippet/Markdown metadata only in Markdown (or unsaved) buffers; in YAML and other
+        // files it is document content and must stay in the template body.
+        let sourceExtension = session.fileURL?.pathExtension.lowercased() ?? ""
+        let hasFrontmatter = sourceExtension.isEmpty
+            || DocumentLanguage.resolve(filename: session.fileURL?.lastPathComponent ?? "") == .markdown
+        let parsedExisting = hasFrontmatter
+            ? try? SnippetTemplateCodec.parseDocument(from: session.text, filename: suggestedFilename)
+            : nil
+        let cleanBody = parsedExisting?.body
+            ?? (hasFrontmatter ? SnippetTemplateCodec.stripLeadingFrontmatter(from: session.text) : session.text)
         let existingTypes = Dictionary(uniqueKeysWithValues: (parsedExisting?.variables ?? []).map { ($0.name, $0.type) })
 
         var mergedVariables: [SnippetVariableDefinition] = parsedExisting?.variables ?? []

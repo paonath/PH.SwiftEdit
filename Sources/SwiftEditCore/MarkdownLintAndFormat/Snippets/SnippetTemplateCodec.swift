@@ -376,7 +376,9 @@ private extension SnippetTemplateCodec {
         let tokens = YAMLLineTokenizer.tokens(line: slice).filter { $0.kind != .comment }
         guard !tokens.isEmpty else { return }
 
-        if !isIndented {
+        // YAML allows a block sequence at the same column as its key (`variables:\n- a: text`).
+        let isColumnZeroItem = inVariablesBlock && tokens[0].kind == .listDash
+        if !isIndented && !isColumnZeroItem {
             inVariablesBlock = false
             consumeTopLevelKey(slice: slice, tokens: tokens, inVariablesBlock: &inVariablesBlock, result: &result, searchLines: &searchLines)
             return

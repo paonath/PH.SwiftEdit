@@ -143,7 +143,9 @@ struct WorkbenchStatusBarCaches {
         isMarkdown: Bool,
         value: EnrichedStatusBarMetrics
     )?
-    var gitBranch: (startURL: URL, scopeURL: URL, branch: String?)?
+    /// Short-lived: an external `git checkout` must reach the badge without a folder refresh.
+    static let gitBranchLifetime: TimeInterval = 2
+    var gitBranch: (startURL: URL, scopeURL: URL, branch: String?, readAt: Date)?
 }
 
 /// Groups non-observed per-revision caches and background task handles owned by `SwiftEditWorkbenchModel` (`UI-005`, `UI-012`).
