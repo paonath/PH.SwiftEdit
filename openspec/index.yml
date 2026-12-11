@@ -4,6 +4,12 @@
 always_read:
   - "openspec/Constitution.md"
 specs:
+  - id: "044-snippet-manager-redesign-new-snippet-and-guided-variables"
+    status: "draft"
+    date: "2026-12-11"
+    capabilities: ["markdown-snippets-template-variables-and-manager"]
+    path: "openspec/changes/044-snippet-manager-redesign-new-snippet-and-guided-variables"
+    summary: "Master-Detail Snippet Manager redesign, name-first New Snippet editor workflow, and guided Insert Variable Here"
   - id: "043-markdown-snippets-template-variables-and-manager"
     status: "implemented"
     date: "2026-12-11"
