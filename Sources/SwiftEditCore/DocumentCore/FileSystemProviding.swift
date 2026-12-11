@@ -333,46 +333,13 @@ public struct LocalFileSystemAdapter: FileSystemProviding, Sendable {
     /// Moves (`cut`) or copies (`copy` with collision suffixing) `sourceURL` into `destinationDirectoryURL` while enforcing symlink-free tree pre-scans, item/byte ceilings (`CWE-400`), and workspace confinement (`CWE-22`/`CWE-59`, `SEC-003`, `SEC-012`).
     @discardableResult
     public func pasteItem(from sourceURL: URL, toDirectory destinationDirectoryURL: URL, mode: PasteMode, withinScope scopeURL: URL?) throws -> URL {
-        switch mode {
-        case .cut:
-            try verifyNotScopeRootAndConfined(itemURL: sourceURL, withinScope: scopeURL)
-        case .copy:
-            try verifyScopeConfinement(for: sourceURL, withinScope: scopeURL, mustExist: true)
-        }
-        try verifyScopeConfinement(for: destinationDirectoryURL, withinScope: scopeURL, mustExist: true)
-
-        let canonicalSource = sourceURL.resolvingSymlinksInPath().standardizedFileURL.path
-        let canonicalDestDir = destinationDirectoryURL.resolvingSymlinksInPath().standardizedFileURL.path
-        if canonicalDestDir == canonicalSource || canonicalDestDir.hasPrefix(canonicalSource + "/") {
-            throw DomainError.invalidPasteTarget(path: destinationDirectoryURL.path)
-        }
-
+        try verifyPasteEndpoints(from: sourceURL, toDirectory: destinationDirectoryURL, mode: mode, withinScope: scopeURL)
         let originalName = try SidebarItemNameValidator.validate(sourceURL.lastPathComponent)
         switch mode {
         case .cut:
-            let candidateURL = destinationDirectoryURL.appendingPathComponent(originalName).standardizedFileURL
-            if Self.itemExistsIncludingDanglingSymlink(atPath: candidateURL.path) {
-                throw DomainError.destinationAlreadyExists(path: candidateURL.path)
-            }
-            do {
-                try FileManager.default.moveItem(at: sourceURL, to: candidateURL)
-                return candidateURL
-            } catch {
-                throw DomainError.ioFailure(error.localizedDescription)
-            }
+            return try movePasteItem(from: sourceURL, toDirectory: destinationDirectoryURL, named: originalName)
         case .copy:
-            try preScanCopySourceTree(at: sourceURL)
-            let chosenName = try SidebarCollisionSuffixAllocator.firstAvailableName(for: originalName) { candidate in
-                let candidatePath = destinationDirectoryURL.appendingPathComponent(candidate).standardizedFileURL.path
-                return Self.itemExistsIncludingDanglingSymlink(atPath: candidatePath)
-            }
-            let destinationURL = destinationDirectoryURL.appendingPathComponent(chosenName).standardizedFileURL
-            do {
-                try FileManager.default.copyItem(at: sourceURL, to: destinationURL)
-                return destinationURL
-            } catch {
-                throw DomainError.ioFailure(error.localizedDescription)
-            }
+            return try copyPasteItem(from: sourceURL, toDirectory: destinationDirectoryURL, named: originalName)
         }
     }
 
@@ -384,52 +351,18 @@ public struct LocalFileSystemAdapter: FileSystemProviding, Sendable {
 
     private func preScanCopySourceTree(at sourceURL: URL) throws {
         let fm = FileManager.default
-        let rootAttrs: [FileAttributeKey: Any]
-        do {
-            rootAttrs = try fm.attributesOfItem(atPath: sourceURL.path)
-        } catch {
-            throw DomainError.ioFailure(error.localizedDescription)
-        }
+        let rootAttrs = try readAttributesOrIOFailure(at: sourceURL, fileManager: fm)
         let rootType = rootAttrs[.type] as? FileAttributeType
         if rootType == .typeSymbolicLink {
             throw DomainError.securityScopeViolation(path: sourceURL.path)
         }
         if rootType != .typeDirectory {
-            guard maxCopyItems >= 1 else {
-                throw DomainError.batchLimitExceeded(maxBytes: maxCopyBytes)
-            }
-            let size = (rootAttrs[.size] as? UInt64) ?? 0
-            if size > maxCopyBytes {
-                throw DomainError.batchLimitExceeded(maxBytes: maxCopyBytes)
-            }
+            var itemCount = 0
+            var totalBytes: UInt64 = 0
+            try accountCopyEntry(attributes: rootAttrs, at: sourceURL, itemCount: &itemCount, totalBytes: &totalBytes)
             return
         }
-
-        guard let enumerator = fm.enumerator(atPath: sourceURL.path) else {
-            throw DomainError.ioFailure("Unable to enumerate copy source at \(sourceURL.path)")
-        }
-        var itemCount = 0
-        var totalBytes: UInt64 = 0
-        while let relativeSubpath = enumerator.nextObject() as? String {
-            let childURL = sourceURL.appendingPathComponent(relativeSubpath)
-            let childAttrs = try fm.attributesOfItem(atPath: childURL.path)
-            let childType = childAttrs[.type] as? FileAttributeType
-            if childType == .typeSymbolicLink {
-                throw DomainError.securityScopeViolation(path: childURL.path)
-            }
-            itemCount += 1
-            if itemCount > maxCopyItems {
-                throw DomainError.batchLimitExceeded(maxBytes: maxCopyBytes)
-            }
-            if childType != .typeDirectory {
-                let childSize = (childAttrs[.size] as? UInt64) ?? 0
-                let (nextTotal, overflow) = totalBytes.addingReportingOverflow(childSize)
-                if overflow || nextTotal > maxCopyBytes {
-                    throw DomainError.batchLimitExceeded(maxBytes: maxCopyBytes)
-                }
-                totalBytes = nextTotal
-            }
-        }
+        try scanCopyDirectoryTree(at: sourceURL, fileManager: fm)
     }
 
     private func verifyNotScopeRootAndConfined(itemURL: URL, withinScope scopeURL: URL?) throws {
@@ -474,6 +407,99 @@ public struct LocalFileSystemAdapter: FileSystemProviding, Sendable {
         let isInsideScope = resolvedPath == canonicalScope || resolvedPath.hasPrefix(canonicalScope + "/")
         if !isInsideScope {
             throw DomainError.securityScopeViolation(path: reportedPath)
+        }
+    }
+}
+
+private extension LocalFileSystemAdapter {
+    func readAttributesOrIOFailure(at url: URL, fileManager: FileManager) throws -> [FileAttributeKey: Any] {
+        do {
+            return try fileManager.attributesOfItem(atPath: url.path)
+        } catch {
+            throw DomainError.ioFailure(error.localizedDescription)
+        }
+    }
+
+    func scanCopyDirectoryTree(at sourceURL: URL, fileManager: FileManager) throws {
+        guard let enumerator = fileManager.enumerator(atPath: sourceURL.path) else {
+            throw DomainError.ioFailure("Unable to enumerate copy source at \(sourceURL.path)")
+        }
+        var itemCount = 0
+        var totalBytes: UInt64 = 0
+        while let relativeSubpath = enumerator.nextObject() as? String {
+            let childURL = sourceURL.appendingPathComponent(relativeSubpath)
+            let childAttrs = try fileManager.attributesOfItem(atPath: childURL.path)
+            try accountCopyEntry(attributes: childAttrs, at: childURL, itemCount: &itemCount, totalBytes: &totalBytes)
+        }
+    }
+
+    func accountCopyEntry(
+        attributes: [FileAttributeKey: Any],
+        at itemURL: URL,
+        itemCount: inout Int,
+        totalBytes: inout UInt64
+    ) throws {
+        let itemType = attributes[.type] as? FileAttributeType
+        if itemType == .typeSymbolicLink {
+            throw DomainError.securityScopeViolation(path: itemURL.path)
+        }
+        itemCount += 1
+        if itemCount > maxCopyItems {
+            throw DomainError.batchLimitExceeded(maxBytes: maxCopyBytes)
+        }
+        guard itemType != .typeDirectory else { return }
+        let itemSize = (attributes[.size] as? UInt64) ?? 0
+        let (nextTotal, overflow) = totalBytes.addingReportingOverflow(itemSize)
+        if overflow || nextTotal > maxCopyBytes {
+            throw DomainError.batchLimitExceeded(maxBytes: maxCopyBytes)
+        }
+        totalBytes = nextTotal
+    }
+
+    func verifyPasteEndpoints(
+        from sourceURL: URL,
+        toDirectory destinationDirectoryURL: URL,
+        mode: PasteMode,
+        withinScope scopeURL: URL?
+    ) throws {
+        if mode == .cut {
+            try verifyNotScopeRootAndConfined(itemURL: sourceURL, withinScope: scopeURL)
+        } else {
+            try verifyScopeConfinement(for: sourceURL, withinScope: scopeURL, mustExist: true)
+        }
+        try verifyScopeConfinement(for: destinationDirectoryURL, withinScope: scopeURL, mustExist: true)
+        let canonicalSource = sourceURL.resolvingSymlinksInPath().standardizedFileURL.path
+        let canonicalDestDir = destinationDirectoryURL.resolvingSymlinksInPath().standardizedFileURL.path
+        if canonicalDestDir == canonicalSource || canonicalDestDir.hasPrefix(canonicalSource + "/") {
+            throw DomainError.invalidPasteTarget(path: destinationDirectoryURL.path)
+        }
+    }
+
+    func movePasteItem(from sourceURL: URL, toDirectory destinationDirectoryURL: URL, named originalName: String) throws -> URL {
+        let candidateURL = destinationDirectoryURL.appendingPathComponent(originalName).standardizedFileURL
+        if Self.itemExistsIncludingDanglingSymlink(atPath: candidateURL.path) {
+            throw DomainError.destinationAlreadyExists(path: candidateURL.path)
+        }
+        do {
+            try FileManager.default.moveItem(at: sourceURL, to: candidateURL)
+            return candidateURL
+        } catch {
+            throw DomainError.ioFailure(error.localizedDescription)
+        }
+    }
+
+    func copyPasteItem(from sourceURL: URL, toDirectory destinationDirectoryURL: URL, named originalName: String) throws -> URL {
+        try preScanCopySourceTree(at: sourceURL)
+        let chosenName = try SidebarCollisionSuffixAllocator.firstAvailableName(for: originalName) { candidate in
+            let candidatePath = destinationDirectoryURL.appendingPathComponent(candidate).standardizedFileURL.path
+            return Self.itemExistsIncludingDanglingSymlink(atPath: candidatePath)
+        }
+        let destinationURL = destinationDirectoryURL.appendingPathComponent(chosenName).standardizedFileURL
+        do {
+            try FileManager.default.copyItem(at: sourceURL, to: destinationURL)
+            return destinationURL
+        } catch {
+            throw DomainError.ioFailure(error.localizedDescription)
         }
     }
 }

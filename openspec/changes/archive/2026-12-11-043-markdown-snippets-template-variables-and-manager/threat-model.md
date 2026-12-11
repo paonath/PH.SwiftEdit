@@ -1,0 +1,29 @@
+# Threat Model: Markdown Snippets, Typed Template Variables, Startup Cache, and Snippet Manager
+
+## 1. Asset Boundaries & Trust Zones
+- **Trusted In-Memory Editor State (`SwiftEditCore` / `SwiftEditUI`)**: Active `DocumentSession` buffers (`DocumentID`, `BufferRevision`), `SnippetCacheEntry(name:description:)` startup cache, and `@MainActor` `WorkbenchSnippetController` sheet state (`[AR-008]`, `[AR-010]`, `[UI-005]`).
+- **Untrusted / Shared Local Filesystem Zone (`~/.SwiftEdit/snippets/`)**: Because snippet `.md` files in `~/.SwiftEdit/snippets` (`0700` directory permissions alongside `~/.SwiftEdit/settings.json`) can be created or modified directly by external third-party editors or scripts, every directory entry, filename, symlink target, YAML frontmatter block, and Markdown body read from `~/.SwiftEdit/snippets` is treated as untrusted input (`[SEC-003]`, `[SEC-012]`, `[DATA-003]`).
+- **Offline Sandbox & Zero-Subprocess Boundary**: All snippet parsing, search, variable formatting, and insertion execute 100% in-process and offline with zero sockets and zero shell/subprocess invocations (`[SEC-001]`, `[SEC-004]`).
+
+## 2. STRIDE Threat Analysis
+
+| Threat Category | Potential Vector | Security Requirement & Mitigation |
+| :--- | :--- | :--- |
+| Spoofing | Malicious third-party symlink or traversal snippet name (`../.ssh/authorized_keys`, `.hidden`) impersonating a legitimate `.md` snippet inside `~/.SwiftEdit/snippets`. | Reject names containing `/`, `\`, `..`, leading `.`, or control characters in `SnippetTemplateCodec.filenameFromName`; resolve canonical paths via `resolvingSymlinksInPath().standardizedFileURL` before any read, write, or Trash action, aborting with `DomainError.securityScopeViolation` (`CWE-22`, `CWE-59`, `[SEC-003]`, `REQ-001`, `REQ-003`). |
+| Tampering | YAML frontmatter delimiter injection (`description` containing `\n---\ninjected: true` or forged `varName` with `:`) or accidental mutation of the template `.md` file during `Insert Snippet Here`. | Validate `varName` against `^[A-Za-z0-9_-]{1,64}$`, double-quote and escape unsafe YAML scalar characters (`\n`, `\r`, `"`, `\`, `: `, ` #`) in `SnippetTemplateCodec.serialize` (`CWE-74`, `[SEC-012]`, `REQ-001`), and keep `Insert Snippet Here` strictly read-only against `~/.SwiftEdit/snippets` (`[BC-003]`, `REQ-002`, `REQ-006`). |
+| Repudiation | Silent overwrite of an existing snippet during `Save as Snippet` or permanent unrecoverable file deletion in `Snippet Manager`. | Require explicit user confirmation on filename collision in step one of `Save as Snippet` (`REQ-004`) and move deleted snippets to the macOS Trash via `FileSystemProviding.trashItem` after explicit confirmation rather than raw `unlink` (`[DATA-004]`, `REQ-005`). |
+| Information Disclosure | Retaining sensitive snippet bodies or variable defaults inside long-lived cache structures, or leaking secret values in YAML parse error diagnostics. | Restrict `SnippetCacheEntry` exclusively to `name` and `description` (`REQ-003`), read full `.md` bodies only transiently during edit/insert, create `~/.SwiftEdit/snippets` with `0700` POSIX permissions, and emit value-free structural diagnostics (`[SEC-006]`, `[SEC-012]`). |
+| Denial of Service | Oversized or NUL-bearing binary files dropped into `~/.SwiftEdit/snippets`, YAML alias bombs, deeply nested frontmatter, or recursive `{{A}} -> {{B}} -> {{A}}` placeholder expansion loops (`CWE-400`, `CWE-674`, `CWE-1336`). | Enforce `8 KiB` `0x00` binary quarantine (`[DATA-003]`), `1 MiB` snippet file cap, `200`-line frontmatter scan bound, `128`-variable cap, zero-regex linear `YAMLLineTokenizer` scanning without alias expansion, and single-pass non-recursive `{{<var-name>}}` substitution with zero call-graph recursion (`CWE-400`, `CWE-674`, `CWE-1336`, `[SEC-012]`, `REQ-002`, `REQ-003`). |
+| Elevation of Privilege | Injecting text or triggering `Save as Snippet` / `Insert Snippet Here` on binary read-only inspection tabs or live log-tail views, bypassing quarantine invariants. | Gate `canSaveAsSnippet` and `canInsertSnippetHere` behind `safetyBanner.canSave`, `!session.isBinaryReadOnly`, `activeBinaryInspection == nil`, and `activeLogTail == nil` (`[DATA-003]`, `[UI-008]`, `[SEC-012]`, `REQ-004`, `REQ-006`). |
+
+## 3. Abuse Cases & Negative Scenarios
+- **Abuse Case 1 — Symlink Escape in `~/.SwiftEdit/snippets` (`REQ-003 N3`, `REQ-005 N5`)**: An external actor places a symbolic link `~/.SwiftEdit/snippets/leak.md -> /etc/hosts`. `SnippetLibraryStore` verifies `resolvingSymlinksInPath()` confinement against canonical `~/.SwiftEdit/snippets` prior to reading bytes, skipping `leak.md` during cache/search scans and throwing `DomainError.securityScopeViolation` on direct read, save, or delete attempts (`[SEC-003]`).
+- **Abuse Case 2 — Frontmatter Breakout via Multi-Line Description (`REQ-001 N1`)**: User enters `description` = `"Note\n---\nvariables:\n  - Pwn: text\n---"` in step two of `Save as Snippet`. `SnippetTemplateCodec.serialize` encodes `description` as a single escaped double-quoted YAML line (`"Note\n---\nvariables:\n  - Pwn: text\n---"`), preserving exactly one frontmatter block (`[SEC-012]`).
+- **Abuse Case 3 — Self-Referential Variable Input (`REQ-002 N2`)**: User types `{{DateOfBirth}}` or `{{First}}` as the value of `{{First}}` in the Variable Fill dialog. Single-pass scanning emits literal `"{{First}}"` in `O(N)` time without re-evaluating substituted text (`CWE-1336`).
+- **Abuse Case 4 — Binary or `> 1 MiB` File Dropped in Snippets Folder (`REQ-003 N3`)**: External program drops a `0x00`-bearing binary renamed `image.md` or a `5 MiB` dump `big.md` into `~/.SwiftEdit/snippets`. Pre-allocation size and `8 KiB` binary probes quarantine both files without crashing startup or corrupting `cachedSnippets` (`[DATA-003]`).
+
+## 4. Security Review Verdict
+- Reviewer: cyber-security-expert
+- Date: 2026-12-11
+- Verdict: approved
+- Open items: none

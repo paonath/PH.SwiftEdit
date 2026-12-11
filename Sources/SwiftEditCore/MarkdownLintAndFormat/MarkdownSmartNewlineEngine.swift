@@ -46,57 +46,86 @@ public enum MarkdownSmartNewlineEngine {
         guard isMarkdownDocument,
               !snapshot.isBinaryReadOnly,
               !snapshot.isDegradedPlainText,
-              caretLocation >= 0 else {
+              caretLocation >= 0,
+              let line = resolveCaretLine(in: snapshot.text, caretLocation: caretLocation),
+              let parsed = parseContinuationMarker(in: line.text),
+              caretLocation >= line.startOffset + parsed.markerUTF16Length,
+              !isInsideFencedCodeBlockUTF8(in: snapshot.text, beforeIndex: line.startIdx) else {
             return nil
         }
 
-        // Resolve the caret line directly in UTF-8 without copying the entire document into `[UInt16]`.
-        let text = snapshot.text
+        if parsed.isEmptyContent {
+            return emptyMarkerNewlineEdit(
+                in: snapshot,
+                caretLocation: caretLocation,
+                line: line,
+                isNestedOrdered: parsed.isNestedOrdered
+            )
+        }
+
+        let insertion = "\n" + parsed.nextLinePrefix
+        return SmartNewlineEdit(
+            edit: TextEdit(range: TextRange(location: caretLocation, length: 0), replacement: insertion),
+            newCaretLocation: caretLocation + insertion.utf16.count
+        )
+    }
+
+    private struct CaretLineContext {
+        let startIdx: String.Index
+        let startOffset: Int
+        let endOffset: Int
+        let text: String
+    }
+
+    private static func resolveCaretLine(in text: String, caretLocation: Int) -> CaretLineContext? {
         let utf16 = text.utf16
         guard let caretIdx = utf16.index(utf16.startIndex, offsetBy: caretLocation, limitedBy: utf16.endIndex) else {
             return nil
         }
         let utf8 = text.utf8
-        var lineStartIdx = caretIdx
-        while lineStartIdx > utf8.startIndex {
-            let prev = utf8.index(before: lineStartIdx)
-            let b = utf8[prev]
-            if b == 0x0A || b == 0x0D { break }
-            lineStartIdx = prev
-        }
-        var lineEndIdx = caretIdx
-        while lineEndIdx < utf8.endIndex {
-            let b = utf8[lineEndIdx]
-            if b == 0x0A || b == 0x0D { break }
-            lineEndIdx = utf8.index(after: lineEndIdx)
-        }
-
+        let lineStartIdx = findLineStartUTF8(in: utf8, before: caretIdx)
+        let lineEndIdx = findLineEndUTF8(in: utf8, from: caretIdx, limit: utf8.endIndex)
         let leadingUTF16 = utf16.distance(from: lineStartIdx, to: caretIdx)
         let trailingUTF16 = utf16.distance(from: caretIdx, to: lineEndIdx)
-        let lineUTF16Length = leadingUTF16 + trailingUTF16
-        guard lineUTF16Length <= SearchDiffAndBracketEngine.maxBracketScanLineUTF16Length else {
+        guard leadingUTF16 + trailingUTF16 <= SearchDiffAndBracketEngine.maxBracketScanLineUTF16Length else {
             return nil
         }
-        let lineStart = caretLocation - leadingUTF16
-        let lineEnd = caretLocation + trailingUTF16
+        return CaretLineContext(
+            startIdx: lineStartIdx,
+            startOffset: caretLocation - leadingUTF16,
+            endOffset: caretLocation + trailingUTF16,
+            text: String(text[lineStartIdx..<lineEndIdx])
+        )
+    }
 
-        // Parse the current line FIRST: on normal prose (90%+ of Enter presses), returns nil in O(lineLength) with zero prefix scan.
-        let lineString = String(text[lineStartIdx..<lineEndIdx])
-        guard let parsed = parseContinuationMarker(in: lineString) else {
-            return nil
+    private static func findLineStartUTF8(in utf8: String.UTF8View, before caretIdx: String.Index) -> String.Index {
+        var idx = caretIdx
+        while idx > utf8.startIndex {
+            let prev = utf8.index(before: idx)
+            let byte = utf8[prev]
+            if byte == 0x0A || byte == 0x0D { break }
+            idx = prev
         }
+        return idx
+    }
 
-        let markerEndOffset = lineStart + parsed.markerUTF16Length
-        guard caretLocation >= markerEndOffset else {
-            return nil
+    private static func findLineEndUTF8(in utf8: String.UTF8View, from startIdx: String.Index, limit: String.Index) -> String.Index {
+        var idx = startIdx
+        while idx < limit {
+            let byte = utf8[idx]
+            if byte == 0x0A || byte == 0x0D { break }
+            idx = utf8.index(after: idx)
         }
+        return idx
+    }
 
-        // Only verify fenced-code state when the current line actually has a continuation marker.
-        if isInsideFencedCodeBlockUTF8(in: text, beforeIndex: lineStartIdx) {
-            return nil
-        }
-
-        if parsed.isEmptyContent, parsed.isNestedOrdered,
+    private static func emptyMarkerNewlineEdit(
+        in snapshot: DocumentSnapshot,
+        caretLocation: Int,
+        line: CaretLineContext,
+        isNestedOrdered: Bool
+    ) -> SmartNewlineEdit {
+        if isNestedOrdered,
            case .edit(let outdented) = MarkdownSmartListEngine.evaluateIndent(
                in: snapshot,
                selection: TextRange(location: caretLocation, length: 0),
@@ -106,18 +135,9 @@ public enum MarkdownSmartNewlineEngine {
            let outdentEdit = outdented.edits.first {
             return SmartNewlineEdit(edit: outdentEdit, newCaretLocation: outdented.newSelection.location)
         }
-
-        if parsed.isEmptyContent {
-            return SmartNewlineEdit(
-                edit: TextEdit(range: TextRange(location: lineStart, length: lineEnd - lineStart), replacement: ""),
-                newCaretLocation: lineStart
-            )
-        }
-
-        let insertion = "\n" + parsed.nextLinePrefix
         return SmartNewlineEdit(
-            edit: TextEdit(range: TextRange(location: caretLocation, length: 0), replacement: insertion),
-            newCaretLocation: caretLocation + insertion.utf16.count
+            edit: TextEdit(range: TextRange(location: line.startOffset, length: line.endOffset - line.startOffset), replacement: ""),
+            newCaretLocation: line.startOffset
         )
     }
 
@@ -136,81 +156,57 @@ public enum MarkdownSmartNewlineEngine {
         var lineStart = utf8.startIndex
 
         while lineStart < limitIdx {
-            var lineEnd = lineStart
-            while lineEnd < limitIdx {
-                let b = utf8[lineEnd]
-                if b == 0x0A || b == 0x0D { break }
-                lineEnd = utf8.index(after: lineEnd)
-            }
-
-            if activeChar != 0 {
-                if isClosingFenceUTF8(utf8, lineStart: lineStart, lineEnd: lineEnd, fenceChar: activeChar, minCount: activeLength) {
-                    activeChar = 0
-                    activeLength = 0
-                }
-            } else if let opened = openingFenceUTF8(utf8, lineStart: lineStart, lineEnd: lineEnd) {
-                activeChar = opened.char
-                activeLength = opened.count
-            }
-
-            if lineEnd < limitIdx {
-                let next = utf8.index(after: lineEnd)
-                if utf8[lineEnd] == 0x0D, next < limitIdx, utf8[next] == 0x0A {
-                    lineStart = utf8.index(after: next)
-                } else {
-                    lineStart = next
-                }
-            } else {
-                break
-            }
+            let lineEnd = findLineEndUTF8(in: utf8, from: lineStart, limit: limitIdx)
+            updateFenceState(
+                activeChar: &activeChar,
+                activeLength: &activeLength,
+                utf8: utf8,
+                lineStart: lineStart,
+                lineEnd: lineEnd
+            )
+            lineStart = MarkdownUTF8FenceCursor.nextLineStart(in: utf8, after: lineEnd, limit: limitIdx)
         }
         return activeChar != 0
     }
 
-    private static func openingFenceUTF8(_ utf8: String.UTF8View, lineStart: String.Index, lineEnd: String.Index) -> (char: UInt8, count: Int)? {
-        var idx = lineStart
-        var spaces = 0
-        while idx < lineEnd && utf8[idx] == 0x20 && spaces < 3 {
-            idx = utf8.index(after: idx)
-            spaces += 1
-        }
-        guard idx < lineEnd else { return nil }
-        let ch = utf8[idx]
-        guard ch == 0x60 || ch == 0x7E else { return nil }
-        var count = 0
-        while idx < lineEnd && utf8[idx] == ch {
-            idx = utf8.index(after: idx)
-            count += 1
-        }
-        guard count >= 3 else { return nil }
-        if ch == 0x60 {
-            while idx < lineEnd {
-                if utf8[idx] == 0x60 { return nil }
-                idx = utf8.index(after: idx)
+    private static func updateFenceState(
+        activeChar: inout UInt8,
+        activeLength: inout Int,
+        utf8: String.UTF8View,
+        lineStart: String.Index,
+        lineEnd: String.Index
+    ) {
+        if activeChar != 0 {
+            if isClosingFenceUTF8(utf8, lineStart: lineStart, lineEnd: lineEnd, fenceChar: activeChar, minCount: activeLength) {
+                activeChar = 0
+                activeLength = 0
             }
+            return
+        }
+        if let opened = openingFenceUTF8(utf8, lineStart: lineStart, lineEnd: lineEnd) {
+            activeChar = opened.char
+            activeLength = opened.count
+        }
+    }
+
+    private static func openingFenceUTF8(_ utf8: String.UTF8View, lineStart: String.Index, lineEnd: String.Index) -> (char: UInt8, count: Int)? {
+        let fenceStart = MarkdownUTF8FenceCursor.skipLeadingSpaces(utf8, from: lineStart, lineEnd: lineEnd)
+        guard fenceStart < lineEnd else { return nil }
+        let ch = utf8[fenceStart]
+        guard MarkdownUTF8FenceCursor.isFenceDelimiterByte(ch) else { return nil }
+        let (afterFence, count) = MarkdownUTF8FenceCursor.consumeRepeatedByte(ch, in: utf8, from: fenceStart, lineEnd: lineEnd)
+        guard count >= 3 else { return nil }
+        if ch == 0x60 && MarkdownUTF8FenceCursor.containsByte(0x60, in: utf8, from: afterFence, to: lineEnd) {
+            return nil
         }
         return (ch, count)
     }
 
     private static func isClosingFenceUTF8(_ utf8: String.UTF8View, lineStart: String.Index, lineEnd: String.Index, fenceChar: UInt8, minCount: Int) -> Bool {
-        var idx = lineStart
-        var spaces = 0
-        while idx < lineEnd && utf8[idx] == 0x20 && spaces < 3 {
-            idx = utf8.index(after: idx)
-            spaces += 1
-        }
-        var count = 0
-        while idx < lineEnd && utf8[idx] == fenceChar {
-            idx = utf8.index(after: idx)
-            count += 1
-        }
+        let fenceStart = MarkdownUTF8FenceCursor.skipLeadingSpaces(utf8, from: lineStart, lineEnd: lineEnd)
+        let (afterFence, count) = MarkdownUTF8FenceCursor.consumeRepeatedByte(fenceChar, in: utf8, from: fenceStart, lineEnd: lineEnd)
         guard count >= minCount else { return false }
-        while idx < lineEnd {
-            let b = utf8[idx]
-            if b != 0x20 && b != 0x09 { return false }
-            idx = utf8.index(after: idx)
-        }
-        return true
+        return MarkdownUTF8FenceCursor.containsOnlyTrailingSpacesOrTabs(in: utf8, from: afterFence, to: lineEnd)
     }
 
     private static func parseContinuationMarker(in line: String) -> ParsedMarker? {
@@ -333,5 +329,77 @@ public enum MarkdownSmartNewlineEngine {
             isEmptyContent: remainder.trimmingCharacters(in: .whitespaces).isEmpty,
             isNestedOrdered: indent.utf16.count >= 4
         )
+    }
+}
+
+private enum MarkdownUTF8FenceCursor {
+    static func isFenceDelimiterByte(_ byte: UInt8) -> Bool {
+        byte == 0x60 || byte == 0x7E
+    }
+
+    static func skipLeadingSpaces(_ utf8: String.UTF8View, from lineStart: String.Index, lineEnd: String.Index) -> String.Index {
+        var idx = lineStart
+        var spaces = 0
+        while idx < lineEnd && utf8[idx] == 0x20 && spaces < 3 {
+            idx = utf8.index(after: idx)
+            spaces += 1
+        }
+        return idx
+    }
+
+    static func consumeRepeatedByte(
+        _ byte: UInt8,
+        in utf8: String.UTF8View,
+        from start: String.Index,
+        lineEnd: String.Index
+    ) -> (nextIndex: String.Index, count: Int) {
+        var idx = start
+        var count = 0
+        while idx < lineEnd && utf8[idx] == byte {
+            idx = utf8.index(after: idx)
+            count += 1
+        }
+        return (idx, count)
+    }
+
+    static func containsByte(
+        _ byte: UInt8,
+        in utf8: String.UTF8View,
+        from start: String.Index,
+        to end: String.Index
+    ) -> Bool {
+        var idx = start
+        while idx < end {
+            if utf8[idx] == byte { return true }
+            idx = utf8.index(after: idx)
+        }
+        return false
+    }
+
+    static func containsOnlyTrailingSpacesOrTabs(
+        in utf8: String.UTF8View,
+        from start: String.Index,
+        to end: String.Index
+    ) -> Bool {
+        var idx = start
+        while idx < end {
+            let b = utf8[idx]
+            if b != 0x20 && b != 0x09 { return false }
+            idx = utf8.index(after: idx)
+        }
+        return true
+    }
+
+    static func nextLineStart(
+        in utf8: String.UTF8View,
+        after lineEnd: String.Index,
+        limit: String.Index
+    ) -> String.Index {
+        guard lineEnd < limit else { return limit }
+        let next = utf8.index(after: lineEnd)
+        if utf8[lineEnd] == 0x0D, next < limit, utf8[next] == 0x0A {
+            return utf8.index(after: next)
+        }
+        return next
     }
 }

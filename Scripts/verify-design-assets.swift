@@ -199,14 +199,29 @@ struct DesignAssetsVerifier: Sendable {
         "<!entity",
     ]
 
+    private static let forbiddenHostPathSubstrings = ["file://", "/Users/", "\\Users\\"]
+
     /// Verifies promoted Markdown/logo/preview files, non-destructive `reasoning/` preservation, brand tokens, SVG hygiene, and relative link confinement (`P1`, `N1`, `N2`).
     func verifyDocumentationAndAssets() -> [VerificationIssue] {
-        var issues: [VerificationIssue] = []
         let fm = FileManager.default
         let canonicalRoot = rootURL.resolvingSymlinksInPath().standardizedFileURL.path
         let canonicalDocsDesign = rootURL.appendingPathComponent("docs/design")
             .resolvingSymlinksInPath().standardizedFileURL.path
 
+        var issues: [VerificationIssue] = []
+        issues.append(contentsOf: verifyRequiredPromotedFiles(using: fm))
+        issues.append(contentsOf: verifyReasoningSourcePreservation(using: fm))
+        issues.append(contentsOf: verifySvgSecurity())
+        issues.append(contentsOf: verifyMasterLogoPng())
+        issues.append(contentsOf: verifyBrandTokens())
+        issues.append(contentsOf: Self.markdownFilesToCheck.flatMap {
+            verifyMarkdownFile($0, fileManager: fm, canonicalRoot: canonicalRoot, canonicalDocsDesign: canonicalDocsDesign)
+        })
+        return issues
+    }
+
+    private func verifyRequiredPromotedFiles(using fm: FileManager) -> [VerificationIssue] {
+        var issues: [VerificationIssue] = []
         for relPath in Self.requiredPromotedPaths {
             let fileURL = rootURL.appendingPathComponent(relPath)
             guard fm.fileExists(atPath: fileURL.path) else {
@@ -221,73 +236,105 @@ struct DesignAssetsVerifier: Sendable {
                 issues.append(sizeIssue)
             }
         }
-
-        let reasoningDeliverables = rootURL.appendingPathComponent("reasoning/001_project-constitution/deliverables")
-        if fm.fileExists(atPath: reasoningDeliverables.path) {
-            let sourceChecks = [
-                "reasoning/001_project-constitution/deliverables/color-schemes-and-zed-layout.md",
-                "reasoning/001_project-constitution/deliverables/assets/app-icons-riepilogo.md",
-                "reasoning/001_project-constitution/deliverables/assets/logo-e2-refined.svg",
-            ]
-            for srcRel in sourceChecks where !fm.fileExists(atPath: rootURL.appendingPathComponent(srcRel).path) {
-                issues.append(VerificationIssue(
-                    severity: .integrity,
-                    path: srcRel,
-                    message: "Source deliverable in reasoning/ was removed instead of preserved via copy"
-                ))
-            }
-        }
-
-        issues.append(contentsOf: verifySvgSecurity())
-        issues.append(contentsOf: verifyMasterLogoPng())
-        issues.append(contentsOf: verifyBrandTokens())
-
-        for mdRel in Self.markdownFilesToCheck {
-            let mdURL = rootURL.appendingPathComponent(mdRel)
-            guard fm.fileExists(atPath: mdURL.path),
-                  let text = try? String(contentsOf: mdURL, encoding: .utf8) else {
-                continue
-            }
-
-            if text.contains("file://") || text.contains("/Users/") || text.contains("\\Users\\") {
-                issues.append(VerificationIssue(
-                    severity: .security,
-                    path: mdRel,
-                    message: "Residual workstation file:// or /Users/ path detected (CWE-200)"
-                ))
-            }
-
-            let baseDir = mdURL.deletingLastPathComponent()
-            let confinementPrefix = mdRel.hasPrefix("docs/design/") ? canonicalDocsDesign : canonicalRoot
-            for target in MarkdownLinkScanner.extractRelativeTargets(from: text) {
-                if target.hasPrefix("/") || target.hasPrefix("file:") || target.split(separator: "/").contains("..") {
-                    issues.append(VerificationIssue(
-                        severity: .security,
-                        path: mdRel,
-                        message: "Path traversal or non-relative URI '\(target)' rejected (CWE-22)"
-                    ))
-                    continue
-                }
-                let candidateURL = baseDir.appendingPathComponent(target)
-                guard fm.fileExists(atPath: candidateURL.path) else {
-                    issues.append(VerificationIssue(
-                        severity: .integrity,
-                        path: mdRel,
-                        message: "Broken relative Markdown link target '\(target)'"
-                    ))
-                    continue
-                }
-                if !PathConfinementGuard.isConfined(candidateURL: candidateURL, withinCanonicalDirectory: confinementPrefix) {
-                    issues.append(VerificationIssue(
-                        severity: .security,
-                        path: mdRel,
-                        message: "Link '\(target)' resolves outside confined boundary via symlink (CWE-22)"
-                    ))
-                }
-            }
-        }
-
         return issues
+    }
+
+    private func verifyReasoningSourcePreservation(using fm: FileManager) -> [VerificationIssue] {
+        let reasoningDeliverables = rootURL.appendingPathComponent("reasoning/001_project-constitution/deliverables")
+        guard fm.fileExists(atPath: reasoningDeliverables.path) else { return [] }
+        let sourceChecks = [
+            "reasoning/001_project-constitution/deliverables/color-schemes-and-zed-layout.md",
+            "reasoning/001_project-constitution/deliverables/assets/app-icons-riepilogo.md",
+            "reasoning/001_project-constitution/deliverables/assets/logo-e2-refined.svg",
+        ]
+        return sourceChecks
+            .filter { !fm.fileExists(atPath: rootURL.appendingPathComponent($0).path) }
+            .map {
+                VerificationIssue(
+                    severity: .integrity,
+                    path: $0,
+                    message: "Source deliverable in reasoning/ was removed instead of preserved via copy"
+                )
+            }
+    }
+
+    private func verifyMarkdownFile(
+        _ mdRel: String,
+        fileManager fm: FileManager,
+        canonicalRoot: String,
+        canonicalDocsDesign: String
+    ) -> [VerificationIssue] {
+        let mdURL = rootURL.appendingPathComponent(mdRel)
+        guard fm.fileExists(atPath: mdURL.path),
+              let text = try? String(contentsOf: mdURL, encoding: .utf8) else {
+            return []
+        }
+
+        var issues: [VerificationIssue] = []
+        if let hostLeak = verifyHostPathLeak(in: text, reportedPath: mdRel) {
+            issues.append(hostLeak)
+        }
+
+        let baseDir = mdURL.deletingLastPathComponent()
+        let confinementPrefix = mdRel.hasPrefix("docs/design/") ? canonicalDocsDesign : canonicalRoot
+        let linkIssues = MarkdownLinkScanner.extractRelativeTargets(from: text).compactMap {
+            validateRelativeMarkdownTarget(
+                $0,
+                mdRel: mdRel,
+                baseDir: baseDir,
+                confinementPrefix: confinementPrefix,
+                fileManager: fm
+            )
+        }
+        issues.append(contentsOf: linkIssues)
+        return issues
+    }
+
+    private func verifyHostPathLeak(in text: String, reportedPath: String) -> VerificationIssue? {
+        guard Self.forbiddenHostPathSubstrings.contains(where: { text.contains($0) }) else {
+            return nil
+        }
+        return VerificationIssue(
+            severity: .security,
+            path: reportedPath,
+            message: "Residual workstation file:// or /Users/ path detected (CWE-200)"
+        )
+    }
+
+    private func validateRelativeMarkdownTarget(
+        _ target: String,
+        mdRel: String,
+        baseDir: URL,
+        confinementPrefix: String,
+        fileManager fm: FileManager
+    ) -> VerificationIssue? {
+        if isTraversalOrAbsoluteTarget(target) {
+            return VerificationIssue(
+                severity: .security,
+                path: mdRel,
+                message: "Path traversal or non-relative URI '\(target)' rejected (CWE-22)"
+            )
+        }
+        let candidateURL = baseDir.appendingPathComponent(target)
+        guard fm.fileExists(atPath: candidateURL.path) else {
+            return VerificationIssue(
+                severity: .integrity,
+                path: mdRel,
+                message: "Broken relative Markdown link target '\(target)'"
+            )
+        }
+        guard PathConfinementGuard.isConfined(candidateURL: candidateURL, withinCanonicalDirectory: confinementPrefix) else {
+            return VerificationIssue(
+                severity: .security,
+                path: mdRel,
+                message: "Link '\(target)' resolves outside confined boundary via symlink (CWE-22)"
+            )
+        }
+        return nil
+    }
+
+    private func isTraversalOrAbsoluteTarget(_ target: String) -> Bool {
+        target.hasPrefix("/") || target.hasPrefix("file:") || target.split(separator: "/").contains("..")
     }
 
     /// Scans `logo-e2-refined.svg` to reject embedded `<script>`, `<foreignObject>`, `javascript:` URIs, event handlers, and XML `<!ENTITY` declarations (`CWE-79`/`CWE-611`).
@@ -399,15 +446,11 @@ struct DesignAssetsVerifier: Sendable {
 
     /// Evaluates one `.appiconset` directory against slot completeness, `size * scale` pixel dimensions, platform alpha rules, symlink bans, and `16 MiB` caps.
     private func verifySingleAppIconSet(spec: AppIconCatalogSpec) -> [VerificationIssue] {
-        var issues: [VerificationIssue] = []
-        let fm = FileManager.default
         let setURL = rootURL.appendingPathComponent(spec.relativeDir)
         let manifestRel = "\(spec.relativeDir)/Contents.json"
         let manifestURL = setURL.appendingPathComponent("Contents.json")
 
-        guard fm.fileExists(atPath: manifestURL.path),
-              let data = try? Data(contentsOf: manifestURL),
-              let manifest = try? JSONDecoder().decode(AppIconContentsManifest.self, from: data) else {
+        guard let manifest = loadAppIconManifest(at: manifestURL) else {
             return [VerificationIssue(
                 severity: .integrity,
                 path: manifestRel,
@@ -415,6 +458,7 @@ struct DesignAssetsVerifier: Sendable {
             )]
         }
 
+        var issues: [VerificationIssue] = []
         if manifest.images.count != spec.slots.count {
             issues.append(VerificationIssue(
                 severity: .integrity,
@@ -426,77 +470,14 @@ struct DesignAssetsVerifier: Sendable {
         let canonicalSetDir = setURL.resolvingSymlinksInPath().standardizedFileURL.path
         var uniqueFilenames = Set<String>()
         for expected in spec.slots {
-            guard let entry = manifest.images.first(where: {
-                $0.idiom == expected.idiom && $0.size == expected.sizeString && $0.scale == expected.scaleString
-            }), let filename = entry.filename, !filename.isEmpty else {
-                issues.append(VerificationIssue(
-                    severity: .integrity,
-                    path: manifestRel,
-                    message: "Missing required slot \(expected.idiom) \(expected.sizeString) @\(expected.scaleString)"
-                ))
-                continue
-            }
-            if filename.contains("/") || filename.contains("\\") || filename.contains("..") {
-                issues.append(VerificationIssue(
-                    severity: .security,
-                    path: manifestRel,
-                    message: "Icon filename '\(filename)' contains path separator or traversal segment (CWE-22)"
-                ))
-                continue
-            }
-            uniqueFilenames.insert(filename)
-            let pngRel = "\(spec.relativeDir)/\(filename)"
-            let pngURL = setURL.appendingPathComponent(filename)
-            if PathConfinementGuard.isSymbolicLink(at: pngURL) {
-                issues.append(VerificationIssue(
-                    severity: .security,
-                    path: pngRel,
-                    message: "Symbolic link inside AppIcon.appiconset is forbidden (CWE-22)"
-                ))
-                continue
-            }
-            guard fm.fileExists(atPath: pngURL.path) else {
-                issues.append(VerificationIssue(
-                    severity: .integrity,
-                    path: pngRel,
-                    message: "Referenced icon PNG file does not exist"
-                ))
-                continue
-            }
-            if !PathConfinementGuard.isConfined(candidateURL: pngURL, withinCanonicalDirectory: canonicalSetDir) {
-                issues.append(VerificationIssue(
-                    severity: .security,
-                    path: pngRel,
-                    message: "Icon path escapes AppIcon.appiconset boundary (CWE-22)"
-                ))
-                continue
-            }
-            if let sizeIssue = PathConfinementGuard.validateFileSize(at: pngURL, reportedPath: pngRel) {
-                issues.append(sizeIssue)
-                continue
-            }
-            guard let header = PngHeaderInspector.inspect(url: pngURL) else {
-                issues.append(VerificationIssue(
-                    severity: .integrity,
-                    path: pngRel,
-                    message: "Unable to decode PNG header via ImageIO"
-                ))
-                continue
-            }
-            if header.width != expected.expectedPixels || header.height != expected.expectedPixels {
-                issues.append(VerificationIssue(
-                    severity: .integrity,
-                    path: pngRel,
-                    message: "Expected \(expected.expectedPixels)x\(expected.expectedPixels) px, got \(header.width)x\(header.height) px"
-                ))
-            }
-            if header.hasAlpha != spec.requiredHasAlpha {
-                issues.append(VerificationIssue(
-                    severity: .security,
-                    path: pngRel,
-                    message: "Alpha channel mismatch: expected hasAlpha == \(spec.requiredHasAlpha), got \(header.hasAlpha) (UI-001 / ITMS-90717)"
-                ))
-            }
+            issues.append(contentsOf: validateAppIconSlot(
+                expected,
+                in: manifest,
+                spec: spec,
+                setURL: setURL,
+                canonicalSetDir: canonicalSetDir,
+                uniqueFilenames: &uniqueFilenames
+            ))
         }
 
         if uniqueFilenames.count != spec.expectedUniqueFilesCount {
@@ -507,20 +488,153 @@ struct DesignAssetsVerifier: Sendable {
             ))
         }
 
-        if let dirItems = try? fm.contentsOfDirectory(atPath: setURL.path) {
-            let allowed = uniqueFilenames.union(["Contents.json"])
-            for item in dirItems where !allowed.contains(item) {
-                let strayURL = setURL.appendingPathComponent(item)
-                let severity: IssueSeverity = PathConfinementGuard.isSymbolicLink(at: strayURL) ? .security : .integrity
-                issues.append(VerificationIssue(
-                    severity: severity,
-                    path: "\(spec.relativeDir)/\(item)",
-                    message: "Unexpected file or symbolic link inside AppIcon.appiconset"
-                ))
-            }
+        issues.append(contentsOf: verifyStrayAppIconEntries(
+            in: setURL,
+            relativeDir: spec.relativeDir,
+            allowedFilenames: uniqueFilenames
+        ))
+        return issues
+    }
+
+    private func loadAppIconManifest(at manifestURL: URL) -> AppIconContentsManifest? {
+        guard FileManager.default.fileExists(atPath: manifestURL.path),
+              let data = try? Data(contentsOf: manifestURL),
+              let manifest = try? JSONDecoder().decode(AppIconContentsManifest.self, from: data) else {
+            return nil
+        }
+        return manifest
+    }
+
+    private func validateAppIconSlot(
+        _ expected: IconSlotSpec,
+        in manifest: AppIconContentsManifest,
+        spec: AppIconCatalogSpec,
+        setURL: URL,
+        canonicalSetDir: String,
+        uniqueFilenames: inout Set<String>
+    ) -> [VerificationIssue] {
+        let manifestRel = "\(spec.relativeDir)/Contents.json"
+        guard let entry = manifest.images.first(where: {
+            $0.idiom == expected.idiom && $0.size == expected.sizeString && $0.scale == expected.scaleString
+        }), let filename = entry.filename, !filename.isEmpty else {
+            return [VerificationIssue(
+                severity: .integrity,
+                path: manifestRel,
+                message: "Missing required slot \(expected.idiom) \(expected.sizeString) @\(expected.scaleString)"
+            )]
         }
 
+        if filename.contains("/") || filename.contains("\\") || filename.contains("..") {
+            return [VerificationIssue(
+                severity: .security,
+                path: manifestRel,
+                message: "Icon filename '\(filename)' contains path separator or traversal segment (CWE-22)"
+            )]
+        }
+
+        uniqueFilenames.insert(filename)
+        let pngRel = "\(spec.relativeDir)/\(filename)"
+        let pngURL = setURL.appendingPathComponent(filename)
+        return validateAppIconFile(
+            at: pngURL,
+            pngRel: pngRel,
+            expectedPixels: expected.expectedPixels,
+            requiredHasAlpha: spec.requiredHasAlpha,
+            canonicalSetDir: canonicalSetDir
+        )
+    }
+
+    private func validateAppIconFile(
+        at pngURL: URL,
+        pngRel: String,
+        expectedPixels: Int,
+        requiredHasAlpha: Bool,
+        canonicalSetDir: String
+    ) -> [VerificationIssue] {
+        if PathConfinementGuard.isSymbolicLink(at: pngURL) {
+            return [VerificationIssue(
+                severity: .security,
+                path: pngRel,
+                message: "Symbolic link inside AppIcon.appiconset is forbidden (CWE-22)"
+            )]
+        }
+        guard FileManager.default.fileExists(atPath: pngURL.path) else {
+            return [VerificationIssue(
+                severity: .integrity,
+                path: pngRel,
+                message: "Referenced icon PNG file does not exist"
+            )]
+        }
+        if !PathConfinementGuard.isConfined(candidateURL: pngURL, withinCanonicalDirectory: canonicalSetDir) {
+            return [VerificationIssue(
+                severity: .security,
+                path: pngRel,
+                message: "Icon path escapes AppIcon.appiconset boundary (CWE-22)"
+            )]
+        }
+        if let sizeIssue = PathConfinementGuard.validateFileSize(at: pngURL, reportedPath: pngRel) {
+            return [sizeIssue]
+        }
+        return validatePngRaster(
+            at: pngURL,
+            pngRel: pngRel,
+            expectedPixels: expectedPixels,
+            requiredHasAlpha: requiredHasAlpha
+        )
+    }
+
+    private func validatePngRaster(
+        at pngURL: URL,
+        pngRel: String,
+        expectedPixels: Int,
+        requiredHasAlpha: Bool
+    ) -> [VerificationIssue] {
+        guard let header = PngHeaderInspector.inspect(url: pngURL) else {
+            return [VerificationIssue(
+                severity: .integrity,
+                path: pngRel,
+                message: "Unable to decode PNG header via ImageIO"
+            )]
+        }
+
+        var issues: [VerificationIssue] = []
+        if header.width != expectedPixels || header.height != expectedPixels {
+            issues.append(VerificationIssue(
+                severity: .integrity,
+                path: pngRel,
+                message: "Expected \(expectedPixels)x\(expectedPixels) px, got \(header.width)x\(header.height) px"
+            ))
+        }
+        if header.hasAlpha != requiredHasAlpha {
+            issues.append(VerificationIssue(
+                severity: .security,
+                path: pngRel,
+                message: "Alpha channel mismatch: expected hasAlpha == \(requiredHasAlpha), got \(header.hasAlpha) (UI-001 / ITMS-90717)"
+            ))
+        }
         return issues
+    }
+
+    private func verifyStrayAppIconEntries(
+        in setURL: URL,
+        relativeDir: String,
+        allowedFilenames: Set<String>
+    ) -> [VerificationIssue] {
+        guard let dirItems = try? FileManager.default.contentsOfDirectory(atPath: setURL.path) else {
+            return []
+        }
+        let allowed = allowedFilenames.union(["Contents.json"])
+        return dirItems
+            .filter { !allowed.contains($0) }
+            .map { item in
+                let strayURL = setURL.appendingPathComponent(item)
+                let severity: IssueSeverity = PathConfinementGuard.isSymbolicLink(at: strayURL) ? .security : .integrity
+                return VerificationIssue(
+                    severity: severity,
+                    path: "\(relativeDir)/\(item)",
+                    message: "Unexpected file or symbolic link inside AppIcon.appiconset"
+                )
+            }
     }
 
     /// Executes all documentation, link-confinement, SVG, and `AppIcon.appiconset` checks and aggregates them into a `VerificationReport`.

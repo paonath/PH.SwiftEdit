@@ -23,7 +23,9 @@ public struct ZoomedChromeMetrics: Equatable, Sendable {
     public var tabHorizontalPadding: CGFloat { 10 * factor }
     public var tabMinWidth: CGFloat { 80 * factor }
     public var tabMaxWidth: CGFloat { 240 * factor }
+}
 
+extension ZoomedChromeMetrics {
     // Header bar and SwiftEdit command menu (grow and shrink with the editor text, `REQ-021-03`)
     public var headerHeight: CGFloat { max(ChromeHitTarget.minimumPoints + 4, 36 * factor) }
     public var headerFontSize: CGFloat { 13 * factor }
@@ -35,7 +37,9 @@ public struct ZoomedChromeMetrics: Equatable, Sendable {
     public var menuIconSize: CGFloat { 14 * factor }
     public var menuBadgeFontSize: CGFloat { 10 * factor }
     public var menuWidth: CGFloat { 312 * factor }
+}
 
+extension ZoomedChromeMetrics {
     // Left navigator
     public var navigatorFontSize: CGFloat { 13 * factor }
     public var navigatorHeaderFontSize: CGFloat { 11.44 * factor }
@@ -57,4 +61,27 @@ public struct ZoomedChromeMetrics: Equatable, Sendable {
         [tabFontSize, tabBadgeSize, tabHeight, tabIconTarget, tabHorizontalPadding, tabMinWidth, tabMaxWidth,
          navigatorFontSize, navigatorHeaderFontSize, navigatorIconSize, navigatorRowHeight, navigatorIndent]
     }
+}
+
+extension ZoomedChromeMetrics {
+    // Markdown preview typography and spacing scaled linearly by `factor` (`50%..300%`, `REQ-003`, `UI-004`, `UI-009`).
+    public var previewHeaderLabelFontSize: CGFloat { 10 * factor }
+    public var previewH1FontSize: CGFloat { 22 * factor }
+    public var previewH2FontSize: CGFloat { 17 * factor }
+    public var previewH3FontSize: CGFloat { 15 * factor }
+    public var previewBodyFontSize: CGFloat { 13 * factor }
+    public var previewCodeFontSize: CGFloat { 13 * factor }
+    public var previewCaptionFontSize: CGFloat { 10 * factor }
+    public var previewBlockSpacing: CGFloat { 10 * factor }
+    public var previewIndentStep: CGFloat { 4 * factor }
+    public var previewQuoteBarWidth: CGFloat { max(2, 3 * factor) }
+    public var previewThumbnailMaxWidth: CGFloat { 480 * factor }
+    public var previewActionTarget: CGFloat { floored(24) }
+
+    // Diff view & compare header scaled linearly by `factor` (`50%..300%`, `REQ-005`, `UI-004`, `UI-009`).
+    public var diffFontSize: CGFloat { 13 * factor }
+    public var diffHeaderFontSize: CGFloat { 12 * factor }
+    public var diffHeaderBadgeFontSize: CGFloat { 10 * factor }
+    public var diffLineNumberWidth: CGFloat { max(32, 40 * factor) }
+    public var diffActionTarget: CGFloat { floored(24) }
 }

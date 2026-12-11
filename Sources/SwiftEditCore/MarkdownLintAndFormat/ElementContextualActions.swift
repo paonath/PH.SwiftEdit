@@ -9,6 +9,20 @@ public enum ElementContextualActionKind: Hashable, Sendable {
     case sendToTerminal
     /// Workbench action (not a text edit): duplicate the active document next to itself (`REQ-021-05`).
     case duplicateDocument
+    /// Workbench action (not a text edit): expand the left Folder Navigator, navigate to the active document's containing directory, and select the file (`REQ-031-01`).
+    case revealInFolderNavigator
+    /// Workbench action (not a text edit): focus the active writable editor and dispatch native macOS Dictation (`startDictation:`) (`REQ-031-02`).
+    case startDictationHere
+    /// Workbench action (not a text edit): open the name-first New Snippet prompt (`REQ-007`).
+    case newSnippet
+    /// Workbench action (not a text edit): open the two-step Save as Snippet wizard for the active writable document (`REQ-004`).
+    case saveAsSnippet
+    /// Workbench action (not a text edit): open the Snippet Manager sheet (`REQ-005`).
+    case openSnippetManager
+    /// Workbench action: read the named snippet from `~/.SwiftEdit/snippets` and insert its rendered body at the cursor (`REQ-006`).
+    case insertSnippet(name: String)
+    /// Workbench action: open the guided Insert Variable Here dialog for an active `~/.SwiftEdit/snippets/*.md` buffer (`REQ-008`).
+    case insertSnippetVariable
 }
 
 /// Sanitized selection payload ready to be written into an embedded PTY without automatic execution (`CWE-78`, `CWE-150`, `CWE-400`).
@@ -40,6 +54,24 @@ public struct TerminalSelectionPayload: Equatable, Sendable {
         in sourceText: String,
         isBinaryReadOnly: Bool = false
     ) -> TerminalSelectionPayload? {
+        guard let scalarRange = scalarSelectionRange(
+            for: selection,
+            in: sourceText,
+            isBinaryReadOnly: isBinaryReadOnly
+        ) else {
+            return nil
+        }
+        let sanitized = sanitizeTerminalText(sourceText.unicodeScalars[scalarRange], capacity: selection.length)
+        guard !sanitized.isEmpty else { return nil }
+        let lines = sanitized.utf8.count(where: { $0 == 0x0A }) + 1
+        return TerminalSelectionPayload(text: sanitized, lineCount: lines)
+    }
+
+    private static func scalarSelectionRange(
+        for selection: TextRange,
+        in sourceText: String,
+        isBinaryReadOnly: Bool
+    ) -> Range<String.UnicodeScalarView.Index>? {
         guard !isBinaryReadOnly,
               selection.location >= 0,
               selection.length > 0,
@@ -53,44 +85,51 @@ public struct TerminalSelectionPayload: Equatable, Sendable {
               let scalarEnd = end.samePosition(in: sourceText.unicodeScalars) else {
             return nil
         }
+        return scalarStart..<scalarEnd
+    }
 
+    private static func sanitizeTerminalText(
+        _ scalars: String.UnicodeScalarView.SubSequence,
+        capacity: Int
+    ) -> String {
         var sanitized = String()
-        sanitized.reserveCapacity(selection.length)
+        sanitized.reserveCapacity(capacity)
         var previousWasCR = false
-        for scalar in sourceText.unicodeScalars[scalarStart..<scalarEnd] {
-            let v = scalar.value
-            if v == 0x0D { // CR
-                sanitized.unicodeScalars.append(UnicodeScalar(0x0A)!)
-                previousWasCR = true
-                continue
-            }
-            if v == 0x0A { // LF
-                if !previousWasCR {
-                    sanitized.unicodeScalars.append(scalar)
-                }
-                previousWasCR = false
-                continue
-            }
-            previousWasCR = false
-            // Strip C0 control characters (including ESC 0x1B to prevent terminal escape/bracketed-paste breakout)
-            // and DEL (0x7F), preserving horizontal tab (0x09).
-            if (v < 0x20 && v != 0x09) || v == 0x7F {
-                continue
-            }
-            sanitized.unicodeScalars.append(scalar)
+        for scalar in scalars {
+            appendSanitizedScalar(scalar, previousWasCR: &previousWasCR, into: &sanitized)
         }
-
         // Never append or forward trailing line breaks so sending text to the terminal NEVER auto-executes Return.
         while sanitized.last == "\n" {
             sanitized.removeLast()
         }
-        guard !sanitized.isEmpty else { return nil }
+        return sanitized
+    }
 
-        var lines = 1
-        for byte in sanitized.utf8 where byte == 0x0A {
-            lines += 1
+    private static func appendSanitizedScalar(
+        _ scalar: UnicodeScalar,
+        previousWasCR: inout Bool,
+        into sanitized: inout String
+    ) {
+        let v = scalar.value
+        if v == 0x0D { // CR
+            sanitized.unicodeScalars.append(UnicodeScalar(0x0A)!)
+            previousWasCR = true
+            return
         }
-        return TerminalSelectionPayload(text: sanitized, lineCount: lines)
+        if v == 0x0A { // LF
+            if !previousWasCR {
+                sanitized.unicodeScalars.append(scalar)
+            }
+            previousWasCR = false
+            return
+        }
+        previousWasCR = false
+        // Strip C0 control characters (including ESC 0x1B to prevent terminal escape/bracketed-paste breakout)
+        // and DEL (0x7F), preserving horizontal tab (0x09).
+        if (v < 0x20 && v != 0x09) || v == 0x7F {
+            return
+        }
+        sanitized.unicodeScalars.append(scalar)
     }
 }
 
@@ -175,12 +214,90 @@ public enum ElementContextualActionCatalog {
         requiresSelection: true
     )
 
+    /// Action descriptor for duplicating the active document (`REQ-021-05`).
+    public static let duplicateDocumentAction = ElementContextualAction(
+        id: "document.duplicate",
+        title: "Duplicate Document",
+        preview: "name copy",
+        iconName: "duplicate",
+        kind: .duplicateDocument
+    )
+
+    /// Action descriptor for revealing the active disk-backed document in the left Folder Navigator (`REQ-031-01`).
+    public static let revealInFolderNavigatorAction = ElementContextualAction(
+        id: "document.revealInFolderNavigator",
+        title: "Reveal in Folder Navigator",
+        preview: "sidebar",
+        iconName: "folder",
+        kind: .revealInFolderNavigator
+    )
+
+    /// Action descriptor for starting native macOS Dictation at the current editor caret (`REQ-031-02`).
+    public static let startDictationHereAction = ElementContextualAction(
+        id: "document.startDictationHere",
+        title: "Start Dictation Here",
+        preview: "macOS",
+        iconName: "microphone",
+        kind: .startDictationHere
+    )
+
+    /// Action descriptor for opening the two-step Save as Snippet wizard (`REQ-004`).
+    public static let saveAsSnippetAction = ElementContextualAction(
+        id: "document.saveAsSnippet",
+        title: "Save as Snippet…",
+        preview: "template",
+        iconName: "saveAs",
+        kind: .saveAsSnippet
+    )
+
+    /// Action descriptor for creating a new snippet file by name (`REQ-007`).
+    public static let newSnippetAction = ElementContextualAction(
+        id: "document.newSnippet",
+        title: "New Snippet…",
+        preview: "create .md",
+        iconName: "filePlus",
+        kind: .newSnippet
+    )
+
+    /// Action descriptor for guided variable registration and `{{var}}` insertion (`REQ-008`).
+    public static let insertSnippetVariableAction = ElementContextualAction(
+        id: "snippet.insertVariableHere",
+        title: "Insert Variable Here…",
+        preview: "{{var}}",
+        iconName: "code",
+        kind: .insertSnippetVariable
+    )
+
+    /// Action descriptor for opening the Snippet Manager (`REQ-005`).
+    public static let openSnippetManagerAction = ElementContextualAction(
+        id: "document.openSnippetManager",
+        title: "Snippet Manager…",
+        preview: "manage",
+        iconName: "braces",
+        kind: .openSnippetManager
+    )
+
+    /// Builds contextual insertion action descriptors from the lightweight `(name, description)` snippet cache (`REQ-006`).
+    public static func snippetActions(from cachedSnippets: [SnippetCacheEntry]) -> [ElementContextualAction] {
+        cachedSnippets.map { entry in
+            ElementContextualAction(
+                id: "snippet.insert.\(entry.name)",
+                title: entry.name,
+                preview: entry.description,
+                iconName: "braces",
+                kind: .insertSnippet(name: entry.name)
+            )
+        }
+    }
+
     public static let documentGroup = ElementContextualActionGroup(
         id: "document",
         title: "Document",
         iconName: "file",
         actions: [
-            ElementContextualAction(id: "document.duplicate", title: "Duplicate Document", preview: "name copy", iconName: "duplicate", kind: .duplicateDocument),
+            duplicateDocumentAction,
+            revealInFolderNavigatorAction,
+            startDictationHereAction,
         ],
         requiresSelection: false
     )
@@ -188,9 +305,58 @@ public enum ElementContextualActionCatalog {
     /// All groups in display order. Append new groups here to extend the menu.
     public static let groups: [ElementContextualActionGroup] = [surroundGroup, terminalGroup, documentGroup]
 
-    /// Groups available for the current caret: selection-only groups disappear when nothing is selected (`REQ-021-05`).
-    public static func groups(hasSelection: Bool) -> [ElementContextualActionGroup] {
-        groups.filter { hasSelection || !$0.requiresSelection }
+    /// Groups available for the current caret: selection-only groups disappear when nothing is selected, and conditional document actions are filtered by capability flags (`REQ-021-05`, `REQ-031-01`, `REQ-031-02`).
+    public static func groups(
+        hasSelection: Bool,
+        canRevealInFolderNavigator: Bool = false,
+        canStartDictation: Bool = false,
+        canManageSnippets: Bool = false,
+        canInsertSnippetVariable: Bool = false,
+        cachedSnippets: [SnippetCacheEntry] = []
+    ) -> [ElementContextualActionGroup] {
+        var resolved: [ElementContextualActionGroup] = []
+        for group in groups where hasSelection || !group.requiresSelection {
+            if group.id == documentGroup.id {
+                var docActions: [ElementContextualAction] = [duplicateDocumentAction]
+                if canRevealInFolderNavigator {
+                    docActions.append(revealInFolderNavigatorAction)
+                }
+                if canStartDictation {
+                    docActions.append(startDictationHereAction)
+                }
+                if canInsertSnippetVariable {
+                    docActions.append(insertSnippetVariableAction)
+                }
+                if canManageSnippets {
+                    docActions.append(newSnippetAction)
+                    docActions.append(saveAsSnippetAction)
+                    docActions.append(openSnippetManagerAction)
+                }
+                resolved.append(
+                    ElementContextualActionGroup(
+                        id: group.id,
+                        title: group.title,
+                        iconName: group.iconName,
+                        actions: docActions,
+                        requiresSelection: group.requiresSelection
+                    )
+                )
+            } else {
+                resolved.append(group)
+            }
+        }
+        if !cachedSnippets.isEmpty {
+            resolved.append(
+                ElementContextualActionGroup(
+                    id: "snippets",
+                    title: "Insert Snippet Here",
+                    iconName: "braces",
+                    actions: snippetActions(from: cachedSnippets),
+                    requiresSelection: false
+                )
+            )
+        }
+        return resolved
     }
 
     /// Computes the edit for `kind` over `selection`, or `nil` when it does not apply.
@@ -206,7 +372,8 @@ public enum ElementContextualActionCatalog {
         switch kind {
         case .surround(let style):
             return surround(style, in: snapshot.text, range: scalarStart..<scalarEnd, selection: selection)
-        case .sendToTerminal, .duplicateDocument:
+        case .sendToTerminal, .duplicateDocument, .revealInFolderNavigator, .startDictationHere,
+             .newSnippet, .saveAsSnippet, .openSnippetManager, .insertSnippet, .insertSnippetVariable:
             return nil
         }
     }

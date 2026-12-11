@@ -4,6 +4,165 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased] - 2026-12-11 UTC
+Branch: bugfix/snippet-review-findings | Commit: c8a90e3
+
+### Added
+- Documented Markdown Snippets, typed template variables, `New Snippet…`, `Save as Snippet…`, Master-Detail `Snippet Manager…`, `Insert Snippet Here`, and guided `Insert Variable Here…` in `README.md`, `docs/guide/`, synchronized offline `Sources/SwiftEditUI/Resources/Help/`, and `KeyboardShortcutsCheatSheetCatalog` (`HelpDocumentationTests`).
+
+### Changed
+- Cached parsed snippet frontmatter headers (`SnippetLibraryStore.loadHeaders`, `filterHeaders`) so `Snippet Manager` search filters in memory instead of rescanning `~/.SwiftEdit/snippets` on every keystroke, and capped `SnippetInspectorPaneView` template body previews at `8,000` characters (`SnippetManagerAndVariableWizardViews.swift`, `c8a90e3`).
+
+### Fixed
+- Recognised column-`0` YAML `variables:` sequences in `SnippetTemplateCodec` and `SnippetVariableAuthoringCodec`, preserving existing item indentation and inline `variables:` comments/values instead of overwriting them (`SnippetAdversarialRegressionTests`, `c8a90e3`).
+- Trimmed `SnippetLibraryStore` `64 KiB` header scan prefixes at line boundaries (`trimmedToLineBoundary`) so snippets larger than `64 KiB` stay visible when a multibyte scalar straddles the scan window (`c8a90e3`).
+- Bound `Insert Snippet Here` and `Insert Variable Here…` dialog submissions to their originating `targetTabID` (`WorkbenchSnippetController` / `SwiftEditWorkbenchModel+Snippets.swift`) so switching tabs while a sheet is open cannot insert into another tab (`c8a90e3`).
+- Preserved leading `---` YAML frontmatter blocks in `Save as Snippet…` for non-Markdown files, prevented the `datetime` seconds stepper from advancing the minute (`SnippetDialogsAndManagerView.swift`), proposed unused variable names in `Add Variable`, closed any nested `New Snippet…` prompt when dismissing `Snippet Manager`, and expired `GitHeadBranchReader` cache entries on external checkouts (`WorkbenchDependenciesAndCaches.swift`, `c8a90e3`).
+
+## [Unreleased] - 2026-12-11 UTC
+Branch: main | Spec: 044-snippet-manager-redesign-new-snippet-and-guided-variables
+
+### Added
+- Added `SnippetVariableAuthoringCodec` and `SnippetVariableInsertionPlan` (`Sources/SwiftEditCore/MarkdownLintAndFormat/Snippets/SnippetVariableAuthoringCodec.swift`) to surgically register or update `- <VarName>: <type>` in line-1 YAML frontmatter while preserving custom YAML keys, comments, and `LF`/`CRLF`/`CR` line endings and inserting `{{<VarName>}}` at the adjusted body cursor (`SnippetVariableAuthoringCodecTests`, `openspec/specs/markdown-snippets-template-variables-and-manager/spec.md`).
+- Added name-first `New Snippet…` workflow (`NewSnippetPromptState`, `NewSnippetNameSheetView`, `ElementContextualActionKind.newSnippet`, and `SwiftEditCommands` menu entry) creating `~/.SwiftEdit/snippets/<kebab-name>.md` with canonical `description: ""` / `variables: []` frontmatter, refreshing `cachedSnippets`, and opening the new template directly in an editor tab (`WorkbenchSnippetsTests`).
+- Added guided `Insert Variable Here…` workflow (`InsertSnippetVariableWizardState`, `InsertSnippetVariableSheetView`, `ElementContextualActionKind.insertSnippetVariable`, and `TextViewSnippetMenuContext.canInsertVariable`) exposed exclusively on confined `~/.SwiftEdit/snippets/*.md` tabs via right-click `NSMenu`, `Cmd+Return` contextual palette, and menu bar with existing-variable reuse chips and single-`Cmd+Z` undo (`WorkbenchSnippetsTests`).
+
+### Changed
+- Redesigned `SnippetManagerSheetView` (`Sources/SwiftEditUI/Views/SnippetManagerAndVariableWizardViews.swift`) and `SnippetManagerState` (`Sources/SwiftEditUI/Workbench/WorkbenchSnippetController.swift`) into a Zed-neutral Master-Detail split inspector (`minWidth: 740, minHeight: 480`) with `+ New Snippet…` CTA, auto-focused bordered search with clear button, `↑`/`↓`/`Return` keyboard navigation, inline `Edit` and `Delete` row actions, and on-demand `SnippetDocument` preview loading while keeping `SnippetCacheEntry` strictly `(name, description)`.
+
+### Security
+- Enforced fail-closed `SnippetTemplateCodec.isValidVariableName` validation (`^[A-Za-z_][A-Za-z0-9_-]{0,63}$`, `CWE-74`), `<= 128` variables cap (`CWE-400`), frontmatter-interior caret redirection to the Markdown body start, non-destructive `New Snippet…` collision handling blocking silent overwrites (`DATA-004`), canonical symlink confinement (`resolvingSymlinksInPath()`, `CWE-59`, `SEC-003`) across Master-Detail preview/edit/delete and `Insert Variable Here…` scope gating, and strict omission of `Insert Variable Here…` on untitled, external, symlinked, binary, or log-tail tabs.
+
+## [Unreleased] - 2026-12-11 UTC
+Branch: main | Spec: 043-markdown-snippets-template-variables-and-manager
+
+### Added
+- Added `SnippetTemplateCodec`, `SnippetVariableType` (`text`, `date`, `datetime`, `bool`), `SnippetVariableDefinition`, and `SnippetDocument` (`Sources/SwiftEditCore/MarkdownLintAndFormat/Snippets/SnippetTemplateCodec.swift`) with bidirectional `name <-> filename` derivation, line-1 YAML frontmatter round-trip, placeholder discovery (`detectBodyPlaceholders(in:)`), and linear single-pass `{{<var-name>}}` rendering with `removeEmptyVariables` policy (`SnippetTemplateCodecTests`, `openspec/specs/markdown-snippets-template-variables-and-manager/spec.md`).
+- Added `SnippetLibraryStore` and two-field `SnippetCacheEntry` (`name`, `description`) in `Sources/SwiftEditCore/WorkspaceAndTabSession/SnippetLibraryStore.swift` managing `~/.SwiftEdit/snippets/*.md` startup cache, atomic saves, Trash-backed deletes, and on-demand full-text YAML frontmatter search (`SnippetLibraryStoreTests`).
+- Added `WorkbenchSnippetController`, `SwiftEditWorkbenchModel+Snippets`, and `SnippetDialogsAndManagerView` (`Sources/SwiftEditUI/`) integrating two-step `Save as Snippet…` with variable auto-detection and overwrite confirmation, `Snippet Manager…` (`Edit Snippet` in tab with `Cmd+S` cache refresh, `Delete Snippet` to Trash, full-text frontmatter search), and contextual `Insert Snippet Here` (right-click & `Cmd+Return`) with typed controls, `"Valorizza"` toggles, `remove empty var`, and single-Undo insertion without mutating disk templates or rebuilding the cache (`WorkbenchSnippetsTests`).
+
+### Security
+- Enforced single-segment filename validation, canonical symlink confinement (`resolvingSymlinksInPath()`), `0700` snippet directory permissions, `8 KiB` `0x00` binary quarantine, `1 MiB` file cap, escaped YAML scalar serialization (`CWE-74`), linear non-recursive `{{<var-name>}}` substitution (`CWE-1336`), system Trash deletion, and fail-closed lockout on binary read-only or live log-tail tabs.
+
+## [0.1.9] - 2026-11-26 UTC
+Branch: main | Spec: 042-lean-release-pipeline-functional-tests
+
+### Added
+- Added `ReleasePipelineTestGate` and `ReleasePipelineTestGateTests` (`Tests/SwiftEditTests/ReleasePipelineTestGate.swift`) to gate E2E UI window tests and timing stress benchmarks when `SWIFTEDIT_RELEASE_PIPELINE=1` is set, while enforcing that all functional, golden, architecture fitness, and `[Security]` suites remain ungated.
+
+### Changed
+- Updated `.github/workflows/release.yml` to run `SWIFTEDIT_RELEASE_PIPELINE=1 swift test --no-parallel`, preserve Release bundle optimizations (`wholemodule`, `-Osize`, `GCC_OPTIMIZATION_LEVEL=s`, `DEAD_CODE_STRIPPING=YES`, `LLVM_LTO=YES_THIN`), and clean `.tmp` artifacts (`if: always()`), while keeping `.github/workflows/test.yml` running the full parallel suite (`openspec/specs/release-pipeline-and-test-gating/spec.md`).
+- Bumped application version to `0.1.9` in `version.json` and synchronized `XcodeApp/Info.plist`.
+
+## [Unreleased] - 2026-11-25 UTC
+Branch: main | Commit: beb2963
+
+### Added
+- Rewrote `README.md`, the six-chapter `docs/guide/` User Guide, and the byte-identical offline `Sources/SwiftEditUI/Resources/Help/` documentation with 11 refreshed application screenshots covering semantic syntax color schemes, HTML & JSON/JSONL support, Quick Open, Find in Folder, Markmap/Mermaid diagrams, contextual Reveal/Dictation, atomic line commands, and log severity filters (`beb2963`).
+
+### Changed
+- Decomposed 37 complexity hotspots across 10 `/myspec-quick` passes (`032`–`041` in `openspec/specs/workbench-editor-and-linter-modular-decomposition/spec.md`, `b6ee821`, `beb2963`), lowering `Sources/` symbol complexity Gini from `0.3851` to `0.3613` and max symbol complexity from `28` to `17` while keeping `0` file dependency cycles (`acyclicity = 1.0`).
+
+### Security
+- Added fail-closed malformed UTF-16 surrogate and odd-byte-length test coverage (`DocumentCodecAndLoaderTests.n2MalformedUTF16SurrogatesAndOddLengthsFailClosed`, `b6ee821`) and preserved all BiDi, confinement, symlink, bounds, and HTTPS validation controls across all refactored modules.
+
+## [Unreleased] - 2026-11-25 UTC
+Branch: main | Spec: 031-contextual-reveal-dictation-and-empty-session-filter
+
+### Added
+- Added conditional `Reveal in Folder Navigator` contextual action (`ElementContextualActionKind.revealInFolderNavigator`) to both the `Cmd+Return` contextual palette and `SwiftEditNSTextView` right-click `NSMenu`, expanding the left sidebar, navigating `selectedFolderURL` to the active disk-backed document's canonical containing directory (preserving an ancestor `grantedScopeRootURL`), refreshing entries, and highlighting `selectedSidebarEntryURL`.
+- Added writable-document `Start Dictation Here` contextual action (`ElementContextualActionKind.startDictationHere`) with an in-code 24×24 `AppIcon.microphone` vector glyph in `Cmd+Return` and right-click `NSMenu`, focusing the active `SwiftEditNSTextView` and dispatching native macOS `startDictation:` via `MacOSDictationDispatcher` and an injectable `dictationTrigger` seam (`ContextualRevealDictationAndSessionFilterTests`).
+
+### Changed
+- Added `SessionRecoveryEligibility` (`SwiftEditCore`) and dual-side recovery filtering in `persistRecoveryState()` and `restoreSessionRecoveryIfPresent()` so empty or whitespace-only untitled tabs (`fileURL == nil`) are excluded from persistence and startup restoration while preserving non-empty untitled and disk-backed/pinned tabs.
+
+### Security
+- Enforced canonical symlink resolution (`resolvingSymlinksInPath().standardizedFileURL`) and fail-closed missing/unreadable parent directory guards on `Reveal in Folder Navigator` (`SEC-002`, `SEC-003`), strict writable/non-binary/non-log-tail gating with zero new entitlements on `Start Dictation Here` (`SEC-001`, `SEC-004`, `SEC-012`), and immediate `.recovery` snapshot unlinking plus startup orphan purging for cleared or legacy empty untitled tabs (`DATA-006`, `SEC-011`).
+
+## [Unreleased] - 2026-11-25 UTC
+Branch: main | Spec: 030-semantic-syntax-color-schemes-and-html
+
+### Added
+- Added four zero-dependency, WCAG-AA-verified (`>= 4.5:1`) Base16/Tinted-Theming-inspired semantic syntax color schemes (`SwiftEdit Default`, `Catppuccin`, `GitHub`, `Tokyo Night`) across Light (`#FFFFFF`) and Black (`#000000`) modes, persisted in `EditorPreferencesStore` (`swiftedit.appearance.syntaxColorScheme`) and selectable live via **Settings → Fonts (Editor) → Syntax Scheme** (`SyntaxColorSchemePalette`, `EditorRenderingAttributes`, `SettingsView`, `SemanticSyntaxColorSchemesAndHTMLTests`).
+- Added native `.html`/`.htm` language support (`DocumentLanguage.html`, `"HTML"` status label) and a zero-regex viewport-only `HTMLSyntaxHighlighter` emitting semantic spans for doctypes, comments, tags, attributes, quoted strings, and entities across all five highlighted languages (`HTML`, `Markdown`, `YAML`, `JSON`, `Log`).
+
+### Security
+- Enforced fail-closed `SyntaxColorScheme` preference decoding, final-extension-only `.html`/`.htm` classification blocking double-extension smuggling (`page.html.bak` → `.plainText`), binary/degraded `.plainText` lockout (`DATA-003`), and `4096` UTF-16 line caps with zero-regex linear scanning (`SEC-004`, `SEC-012`, `CWE-400`, `CWE-1333`).
+
+## [Unreleased] - 2026-11-25 UTC
+Branch: main | Spec: 029-yaml-outline-empty-line-bounds-fix
+
+### Fixed
+- Fixed `EXC_BREAKPOINT (SIGTRAP)` (`Index out of bounds`) in `YAMLOutlineEngine.outline(index:)` when opening Document Navigator (`Option+\`) on `.yml`/`.yaml` files containing blank lines across `LF`, `CRLF`, or `CR` endings (`YAMLOutlineNavigatorTests`).
+
+### Security
+- Added fail-closed UTF-16 slice-bounds guards in `YAMLLineTokenizer` (`keyEnd(_:from:end:)`, `quotedEnd(_:from:end:)`, and `inspectStructure(line:indent:)`) to prevent out-of-bounds traps (`CWE-125`, `CWE-129`, `YAMLLineTokenizerTests`).
+
+## [Unreleased] - 2026-11-25 UTC
+Branch: main | Spec: 028-tab-close-bulk-actions-zoom-preview-diff-and-gap-analysis
+
+### Added
+- Added right-click bulk tab context menu actions (*Close Tabs to the Right*, *Close Other Tabs*, *Close All Unpinned Tabs*, *Close All Tabs*), middle-click tab close, `Shift+Cmd+T` *Reopen Closed Tab* (`<= 20` MRU), and tab cycling shortcuts (`Shift+Cmd+]`/`[`, `Ctrl+Tab`/`Ctrl+Shift+Tab`, `Cmd+1..9`) via `WorkbenchBulkCloseAndHistoryController` and `WorkspaceTabSession` (`TabBulkCloseAndHistoryTests`).
+- Added mandatory top-right **Copy to Clipboard** buttons (`>= 24 pt` target) on all fenced code blocks, structured line-1 YAML frontmatter cards, and native Zero-WebKit SwiftUI `Canvas` diagram rendering (`DiagramSupport/` + `MarkdownDiagramPreviewView`) for `markmap`/`mindmap` and core `mermaid` (`flowchart`/`graph`, `sequenceDiagram`, `stateDiagram`/`stateDiagram-v2`) with `Diagram / Code` toggle (`PreviewZoomCopyAndNativeDiagramsTests`).
+- Added Side-by-Side Diff View `lhsLineNumber`/`rhsLineNumber` gutters, `F7`/`Shift+F7` hunk navigation, and *Only Differences* (`±2` context) filtering (`DiffPaneCoordinator`, `DiffZoomLineNumbersAndHunkNavTests`).
+- Added confined external disk file monitoring (`ExternalFileChangeMonitor`, `O_EVTONLY | O_CLOEXEC`) with automatic clean-tab reload, non-destructive *Reload from Disk / Keep Mine / Compare* conflict banner on dirty tabs, and manual `File → Revert to Saved` (`ExternalFileChangeMonitorTests`).
+- Added `Cmd+T` Quick Open (`<= 10,000` files) and `Ctrl+Shift+F` literal multi-file Find in Folder (`<= 5,000` matches, `WorkspaceFolderSearchEngine`, `QuickOpenAndFolderSearchView`), plus Whole-Word (`Ww`), `1 of N` active match counter, *In Selection* (`In Sel`), and `Opt+Cmd+E` *Use Selection for Find* (`WorkspaceQuickOpenAndEnhancedSearchTests`).
+- Added atomic single-revision line commands (`LineEditCommands`: Move Line Up/Down, Delete Line, Join Lines, Sort Lines Asc/Desc, Trim Trailing Whitespace + `trimTrailingWhitespaceOnSave` setting) and native `.json`/`.jsonl` support (`DocumentLanguage.json`, `JSONSyntaxHighlighter`, `JSONStructureLinter`, `JSONFormatter`, `LineCommandsAndNativeJSONTests`).
+- Added non-destructive Log Tail severity pills (`All`, `Info+`, `Warn+`, `Error`) and `<= 256`-char substring filtering (`LogTail`, `LogTailPanelView`), status-bar selection/Markdown word counters, interactive `UTF-8`/`UTF-16` Encoding menu, confined `.git/HEAD` branch badge (`GitHeadBranchReader`), and `docs/analysis/app-gap-analysis.md` with synchronized `docs/guide/` chapters (`LogFiltersStatusBarGitAndGapAnalysisTests`, `HelpDocumentationTests`).
+
+### Changed
+- Changed `newUntitledTab()` to start clean (`isDirty: false`) and added `DocumentSession.reconcileDirtyState(against:)` so untouched or baseline-reverted tabs (matching `text` and `LineEnding`) close immediately without confirmation.
+- Scaled `MarkdownNativePreviewView` (including diagrams and frontmatter cards), `compareHeader`, and `diffPanel` (`.editor` role, `>= 24 pt` targets) linearly across `50%..300%` editor zoom (`ZoomedChromeMetrics`).
+
+### Security
+- Enforced Zero-WebKit / Zero-Subprocess isolation (`SEC-004`) across native `Canvas` diagram rendering (`<= 256` nodes, `<= 512` edges, `maxDepth <= 12`, `<= 64 KiB`, iterative cycle-breaking `CWE-674`) and `.git/HEAD` reading (`<= 256` bytes, scalar allowlisting).
+- Enforced canonical symlink confinement (`resolvingSymlinksInPath`, `SEC-003`), zero-regex literal search (`CWE-1333`), iterative JSON depth capping (`maxDepth = 128`, `CWE-674`), immediate `.recovery` snapshot unlinking on bulk close (`SEC-007`, `SEC-011`), and dirty-buffer preservation across external disk conflicts and `Reopen with Encoding` (`DATA-006`).
+
+## [Unreleased] - 2026-11-24 UTC
+Branch: main | Spec: 027-tokensave-zero-cycles-complexity-and-coverage-convergence
+
+### Added
+- Added `CodeModularityFitnessScanner` method-complexity, dead-private-symbol, and dependency-depth verifiers (`CodeModularityFitnessScanner+GraphAndComplexity.swift`, `CodeModularityFitnessScanner+ComplexityAndDepth.swift`, `CodeModularityFitnessTests`) enforcing `cyclomatic <= 15`, `cognitive <= 25`, `0` unreferenced private functions, `0` call-graph recursion cycles, and max file dependency depth `<= 10`.
+- Added `CodeCoverageThresholdEvaluator` in `SwiftEditCore` and `FullCodebaseCoverageAndConvergenceTests` enforcing `>= 85.0%` line coverage across `SwiftEditCore` (`92.24%`), `SwiftEditUI` (`86.77%`), and aggregate `Sources/` (`89.18%`).
+- Extracted `DocumentSyntaxHighlighter.swift`, `GFMTableEditEngine.swift`, `MarkdownListGrammar.swift`, `DiffPaneCoordinator.swift`, `InspectionSafetyBannerState.swift`, and `SwiftEditWorkbenchModel+{CheatSheetAndHeaderCommands,WordCompletion}.swift` to eliminate cross-extension chaining and isolate leaf components.
+
+### Changed
+- Tightened `CodeModularityBudgets.default.maxNominalMembers` from `45` to `25` and `maxNominalBlockLines` from `600` to `400`, flattening all remaining high-member types (`SwiftEditRootView`, `WorkbenchRenderCaches`, `EmbeddedTerminalRegistry`, `SettingsViewModel`, `JSONPreferencesStore`, `RecentFilesStore`, `EditorPreferences`, `SessionRecoveryStore`, `WorkspaceTabSession`, `DocumentSession`, `LogTailController`) to `<= 24` declared members.
+- Eliminated all 8 remaining call-graph recursion cycles (`tokensave_recursion = 0`) across `AppTypography`, `OpenDyslexicBundle`, `LogTailController`, `WorkspaceTabSession`, `MarkdownAllConstructsLinter`, `SwiftEditNSTextView`, `SwiftEditRootView`, and `EmbeddedTerminalRegistry`, and eliminated all unreferenced private symbols (`tokensave_dead_code = 0`) while capping file dependency depth at `10` hops (`tokensave_circular = 0`).
+- Decomposed 39 high-complexity functions/methods across `SwiftEditCore` and `SwiftEditUI` below `cyclomatic <= 15` / `cognitive <= 25`, converting `SwiftEditShortcutDispatcher` (`dispatchCommandOnly`, `dispatchCommandShift`), `SwiftEditWorkbenchModel.performCheatSheetCommand`, and `SwiftEditRootView.attachKeyDownMonitor` to table-driven command maps.
+
+### Security
+- Added `LogTailDescriptorMetrics` non-recursive descriptor tracking (`CWE-400`, `CWE-674`), enforced strict chord/BiDi scalar validation in `SwiftEditShortcutDispatcher` and `MarkdownLinterInlineSecurityPass` (`CWE-79`, `CWE-22`), and verified zero exposed secrets across uncommitted diffs.
+
+## [Unreleased] - 2026-11-24 UTC
+Branch: main | Spec: 026-god-class-flattening-and-acyclicity
+
+### Added
+- Added `CodeModularityFitnessScanner.verifyAcyclicFileGraph` in `SwiftEditCore` (`CodeModularityFitnessScanner+Acyclicity.swift`, `CodeModularityFitnessTests`) enforcing zero circular file dependencies via iterative Tarjan SCC detection and zero upward `SwiftEditCore -> SwiftEditUI` references.
+- Extracted `MarkdownLineIndex`, `MarkdownSyntaxKind`, and `MarkdownSyntaxSpan` into the acyclic leaf module `Sources/SwiftEditCore/MarkdownLintAndFormat/MarkdownLineIndex.swift`.
+
+### Changed
+- Tightened `CodeModularityBudgets.default.maxNominalMembers` from `75` to `45` with attribute-aware member detection (`@ObservationIgnored`, `@available`, `private(set)`, `init`, `deinit`) and flattened `SwiftEditWorkbenchModel` (`<= 40` members), `TextKit2EditorView.Coordinator` (`<= 35` members), and `PurpleThemePalette` (`<= 45` members) via cohesive value/state groups (`WorkbenchAppearanceState`, `WorkbenchWorkspaceFolderState`, `WorkbenchChromeOverlayState`, `WorkbenchRuntimeHooks`, `EditorCoordinator*State`, `Purple*Palette`).
+- Eliminated all 4 file-level dependency cycles (`tokensave_circular`: `0` cycles, `acyclicity = 1.0`) by stratifying `SwiftEditWorkbenchModel+*.swift`, moving presentation/catalog/registry models out of leaf views (`WorkbenchPresentationModels.swift`, `KeyboardShortcutsCatalog.swift`, `EmbeddedTerminalRegistry.swift`), relocating `applyWordOccurrences` to `TextKit2ViewportHighlightApplier.swift`, and disambiguating cross-layer method collisions (`clearAllUndoManagers`, `clockNow`, `tableRows`, `enumerateMatches`).
+- Eliminated the `checkForUpdates` ↔ `performUpdateCheck` mutual recursion cycle by renaming `GitHubReleaseUpdateChecker.evaluateReleaseUpdate(currentVersion:)`, and removed wrapper self-loop name collisions in `PreferencesProviding.swift`, `DesktopWorkspaceIntegrating.swift`, `SettingsView.swift`, and `SwiftEditWorkbenchModel+ContextualMenuAndShortcuts.swift`.
+
+### Security
+- Replaced recursive `NSView`/`CALayer` display invalidation (`markSubviewsAndLayersNeedsDisplay`, `markLayerTreeNeedsDisplay`) and `editableEditorTextView` subtree searches with bounded iterative LIFO worklists guarded by `Set<ObjectIdentifier>` and `maxTraversalVisitedNodes = 4_096` (`CWE-674`, `CWE-400`).
+- Unified fail-closed `../` traversal, file/directory symlink confinement (`resolvingSymlinksInPath`), and `4 MiB` byte-cap preflight checks across both `CodeModularityFitnessScanner.scanDirectory` and `verifyAcyclicFileGraph` (`CWE-22`, `CWE-400`).
+
+## [Unreleased] - 2026-11-24 UTC
+Branch: main | Spec: 025-workbench-editor-and-linter-modular-decomposition
+
+### Added
+- Added `CodeModularityFitnessScanner` in `SwiftEditCore` (`CodeModularityFitnessTests`) enforcing production modularity budgets across `Sources/SwiftEditCore` and `Sources/SwiftEditUI` (`<= 800` lines per `.swift` file, `<= 600` lines per nominal block, `<= 75` declared members per block) with fail-closed canonical symlink confinement (`CWE-22`, `CWE-400`).
+- Added five isolated `@MainActor` workbench sub-controllers (`WorkbenchWordCompletionController`, `WorkbenchFindAndNavigationController`, `WorkbenchTerminalSessionController`, `WorkbenchSidebarFileController`, `WorkbenchUpdateController`) under `Sources/SwiftEditUI/Workbench/` with dedicated unit tests (`WorkbenchSubControllersDecompositionTests`).
+
+### Changed
+- Decomposed `SwiftEditWorkbenchModel` into `Sources/SwiftEditUI/Workbench/SwiftEditWorkbenchModel.swift` and seven domain-scoped extensions (`+AppearanceAndPreferences`, `+ContextualMenuAndShortcuts`, `+DocumentLifecycleAndSave`, `+FindReplaceAndNavigation`, `+MarkdownLintPreviewAndFrontmatter`, `+TerminalLogAndUpdates`, `+WorkspaceAndSidebar`), preserving 100% public API compatibility.
+- Decomposed `SwiftEditRootView` into focused view extensions (`+SidebarAndContextMenus`, `+PanelsCompareAndStatusBar`, `+LifecycleSheetsAlertsAndKeyMonitor`) while preserving `toolbarBar` and `tabBar` static anchors (`SwiftEditRootViewDecompositionTests`).
+- Decomposed `TextKit2EditorView.swift` into six single-responsibility files (`TextKit2EditorView`, `SwiftEditNSTextViewAndUndoRegistry`, `EditorRenderingAttributes`, `TextKit2ViewportHighlightApplier`, `TextKit2EditorCoordinator`, `TextKit2EditorCoordinator+GhostCompletionAndCommands`) with isolated viewport highlight passes (`TextKit2EditorDecompositionTests`).
+- Refactored `MarkdownAllConstructsLinter.diagnostics` into pure rule-family evaluator passes (`MarkdownLinterRuleFamilyPasses`) and inline link/image security passes (`MarkdownLinterInlineSecurityPass`), reducing per-method cyclomatic complexity to `<= 15` (`MarkdownLinterRuleFamilyPassesTests`).
+
 ## [Unreleased] - 2026-11-23 UTC
 Branch: hotfix/missing-docs | Commit: 8bd3d65
 
