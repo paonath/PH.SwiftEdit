@@ -13,12 +13,16 @@ public enum ElementContextualActionKind: Hashable, Sendable {
     case revealInFolderNavigator
     /// Workbench action (not a text edit): focus the active writable editor and dispatch native macOS Dictation (`startDictation:`) (`REQ-031-02`).
     case startDictationHere
+    /// Workbench action (not a text edit): open the name-first New Snippet prompt (`REQ-007`).
+    case newSnippet
     /// Workbench action (not a text edit): open the two-step Save as Snippet wizard for the active writable document (`REQ-004`).
     case saveAsSnippet
     /// Workbench action (not a text edit): open the Snippet Manager sheet (`REQ-005`).
     case openSnippetManager
     /// Workbench action: read the named snippet from `~/.SwiftEdit/snippets` and insert its rendered body at the cursor (`REQ-006`).
     case insertSnippet(name: String)
+    /// Workbench action: open the guided Insert Variable Here dialog for an active `~/.SwiftEdit/snippets/*.md` buffer (`REQ-008`).
+    case insertSnippetVariable
 }
 
 /// Sanitized selection payload ready to be written into an embedded PTY without automatic execution (`CWE-78`, `CWE-150`, `CWE-400`).
@@ -246,6 +250,24 @@ public enum ElementContextualActionCatalog {
         kind: .saveAsSnippet
     )
 
+    /// Action descriptor for creating a new snippet file by name (`REQ-007`).
+    public static let newSnippetAction = ElementContextualAction(
+        id: "document.newSnippet",
+        title: "New Snippet…",
+        preview: "create .md",
+        iconName: "filePlus",
+        kind: .newSnippet
+    )
+
+    /// Action descriptor for guided variable registration and `{{var}}` insertion (`REQ-008`).
+    public static let insertSnippetVariableAction = ElementContextualAction(
+        id: "snippet.insertVariableHere",
+        title: "Insert Variable Here…",
+        preview: "{{var}}",
+        iconName: "code",
+        kind: .insertSnippetVariable
+    )
+
     /// Action descriptor for opening the Snippet Manager (`REQ-005`).
     public static let openSnippetManagerAction = ElementContextualAction(
         id: "document.openSnippetManager",
@@ -289,6 +311,7 @@ public enum ElementContextualActionCatalog {
         canRevealInFolderNavigator: Bool = false,
         canStartDictation: Bool = false,
         canManageSnippets: Bool = false,
+        canInsertSnippetVariable: Bool = false,
         cachedSnippets: [SnippetCacheEntry] = []
     ) -> [ElementContextualActionGroup] {
         var resolved: [ElementContextualActionGroup] = []
@@ -301,7 +324,11 @@ public enum ElementContextualActionCatalog {
                 if canStartDictation {
                     docActions.append(startDictationHereAction)
                 }
+                if canInsertSnippetVariable {
+                    docActions.append(insertSnippetVariableAction)
+                }
                 if canManageSnippets {
+                    docActions.append(newSnippetAction)
                     docActions.append(saveAsSnippetAction)
                     docActions.append(openSnippetManagerAction)
                 }
@@ -346,7 +373,7 @@ public enum ElementContextualActionCatalog {
         case .surround(let style):
             return surround(style, in: snapshot.text, range: scalarStart..<scalarEnd, selection: selection)
         case .sendToTerminal, .duplicateDocument, .revealInFolderNavigator, .startDictationHere,
-             .saveAsSnippet, .openSnippetManager, .insertSnippet:
+             .newSnippet, .saveAsSnippet, .openSnippetManager, .insertSnippet, .insertSnippetVariable:
             return nil
         }
     }

@@ -44,23 +44,52 @@ public enum SnippetManagerActionMode: String, CaseIterable, Equatable, Sendable 
     case delete = "Delete Snippet"
 }
 
-/// Value-type search, selection, and delete-confirmation state for `Snippet Manager` (`REQ-005`).
+/// Value-type search, Master-Detail selection, on-demand preview, and delete-confirmation state for `Snippet Manager` (`REQ-005`).
 public struct SnippetManagerState: Equatable, Sendable {
     public var mode: SnippetManagerActionMode
     public var searchQuery: String
     public var results: [SnippetCacheEntry]
+    public var selectedSnippetName: String?
+    public var selectedPreview: SnippetDocument?
+    public var selectedFilename: String?
+    public var previewErrorMessage: String?
     public var pendingDeleteSnippetName: String?
 
     public init(
         mode: SnippetManagerActionMode = .edit,
         searchQuery: String = "",
         results: [SnippetCacheEntry] = [],
+        selectedSnippetName: String? = nil,
+        selectedPreview: SnippetDocument? = nil,
+        selectedFilename: String? = nil,
+        previewErrorMessage: String? = nil,
         pendingDeleteSnippetName: String? = nil
     ) {
         self.mode = mode
         self.searchQuery = searchQuery
         self.results = results
+        self.selectedSnippetName = selectedSnippetName
+        self.selectedPreview = selectedPreview
+        self.selectedFilename = selectedFilename
+        self.previewErrorMessage = previewErrorMessage
         self.pendingDeleteSnippetName = pendingDeleteSnippetName
+    }
+}
+
+/// Value-type form state for the name-first `New Snippet…` prompt (`REQ-007`).
+public struct NewSnippetPromptState: Equatable, Sendable {
+    public var name: String
+    public var collidingSnippetName: String?
+    public var validationError: String?
+
+    public init(
+        name: String = "",
+        collidingSnippetName: String? = nil,
+        validationError: String? = nil
+    ) {
+        self.name = name
+        self.collidingSnippetName = collidingSnippetName
+        self.validationError = validationError
     }
 }
 
@@ -134,22 +163,51 @@ public struct InsertSnippetPromptState: Equatable, Sendable {
     }
 }
 
-/// Contextual right-click menu configuration connecting `SwiftEditNSTextView` to snippet insertion and management (`REQ-006`, `UI-005`).
+/// Value-type form state for guided `Insert Variable Here…` on open `~/.SwiftEdit/snippets/*.md` tabs (`REQ-008`).
+public struct InsertSnippetVariableWizardState: Equatable, Sendable {
+    public var variableName: String
+    public var variableType: SnippetVariableType
+    public let targetSelection: SwiftEditCore.TextRange
+    public let existingVariables: [SnippetVariableDefinition]
+    public var validationError: String?
+
+    public init(
+        variableName: String = "",
+        variableType: SnippetVariableType = .text,
+        targetSelection: SwiftEditCore.TextRange = SwiftEditCore.TextRange(location: 0, length: 0),
+        existingVariables: [SnippetVariableDefinition] = [],
+        validationError: String? = nil
+    ) {
+        self.variableName = variableName
+        self.variableType = variableType
+        self.targetSelection = targetSelection
+        self.existingVariables = existingVariables
+        self.validationError = validationError
+    }
+}
+
+/// Contextual right-click menu configuration connecting `SwiftEditNSTextView` to snippet insertion and management (`REQ-006`, `REQ-008`, `UI-005`).
 @MainActor
 public struct TextViewSnippetMenuContext {
     public let cachedSnippets: [SnippetCacheEntry]
+    public let canInsertVariable: Bool
     public let onInsertSnippet: (String, SwiftEditCore.TextRange?) -> Void
+    public let onInsertVariable: ((SwiftEditCore.TextRange?) -> Void)?
     public let onSaveAsSnippet: () -> Void
     public let onOpenSnippetManager: () -> Void
 
     public init(
         cachedSnippets: [SnippetCacheEntry],
+        canInsertVariable: Bool = false,
         onInsertSnippet: @escaping (String, SwiftEditCore.TextRange?) -> Void,
+        onInsertVariable: ((SwiftEditCore.TextRange?) -> Void)? = nil,
         onSaveAsSnippet: @escaping () -> Void,
         onOpenSnippetManager: @escaping () -> Void
     ) {
         self.cachedSnippets = cachedSnippets
+        self.canInsertVariable = canInsertVariable
         self.onInsertSnippet = onInsertSnippet
+        self.onInsertVariable = onInsertVariable
         self.onSaveAsSnippet = onSaveAsSnippet
         self.onOpenSnippetManager = onOpenSnippetManager
     }
@@ -163,7 +221,9 @@ public final class WorkbenchSnippetController {
     public internal(set) var cacheRefreshCount: Int = 0
     public var saveWizardState: SaveAsSnippetWizardState?
     public var managerState: SnippetManagerState?
+    public var newSnippetPromptState: NewSnippetPromptState?
     public var insertPromptState: InsertSnippetPromptState?
+    public var insertVariableWizardState: InsertSnippetVariableWizardState?
     public var lastErrorMessage: String?
     @ObservationIgnored public let store: SnippetLibraryStore
 
@@ -172,13 +232,53 @@ public final class WorkbenchSnippetController {
         refreshCache()
     }
 
-    /// Reloads the `(name, description)` snippet cache from `~/.SwiftEdit/snippets` and refreshes active manager results if open (`REQ-003`).
+    /// Reloads the `(name, description)` snippet cache from `~/.SwiftEdit/snippets` and refreshes active manager results and preview if open (`REQ-003`, `REQ-005`).
     public func refreshCache() {
         cachedSnippets = store.loadCache()
         cacheRefreshCount += 1
         if var activeManager = managerState {
             activeManager.results = store.searchFrontmatter(query: activeManager.searchQuery, cachedEntries: cachedSnippets)
+            reconcileSelectionAndPreview(on: &activeManager)
             managerState = activeManager
+        }
+    }
+
+    /// Reconciles `selectedSnippetName` against `state.results` and loads its `SnippetDocument` preview on demand (`REQ-005`).
+    public func reconcileSelectionAndPreview(on state: inout SnippetManagerState) {
+        let validNames = Set(state.results.map(\.name))
+        let resolvedName: String?
+        if let current = state.selectedSnippetName, validNames.contains(current) {
+            resolvedName = current
+        } else {
+            resolvedName = state.results.first?.name
+        }
+        _ = loadPreview(named: resolvedName, into: &state)
+    }
+
+    /// Loads `name`'s confined `SnippetDocument` on demand into `state` without refreshing `cachedSnippets` (`REQ-003`, `REQ-005`, `SEC-003`).
+    @discardableResult
+    public func loadPreview(named name: String?, into state: inout SnippetManagerState) -> Bool {
+        guard let name, !name.isEmpty else {
+            state.selectedSnippetName = nil
+            state.selectedPreview = nil
+            state.selectedFilename = nil
+            state.previewErrorMessage = nil
+            return false
+        }
+        do {
+            let document = try store.readDocument(named: name)
+            let fileURL = try store.resolveSnippetFileURL(named: name)
+            state.selectedSnippetName = document.name
+            state.selectedPreview = document
+            state.selectedFilename = fileURL.lastPathComponent
+            state.previewErrorMessage = nil
+            return true
+        } catch {
+            state.selectedSnippetName = name
+            state.selectedPreview = nil
+            state.selectedFilename = nil
+            state.previewErrorMessage = "Cannot preview snippet \"\(name)\": \(error)"
+            return false
         }
     }
 
@@ -186,6 +286,8 @@ public final class WorkbenchSnippetController {
     public func dismissAllOverlays() {
         saveWizardState = nil
         managerState = nil
+        newSnippetPromptState = nil
         insertPromptState = nil
+        insertVariableWizardState = nil
     }
 }

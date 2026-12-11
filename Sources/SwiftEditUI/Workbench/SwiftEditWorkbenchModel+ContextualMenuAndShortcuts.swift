@@ -119,6 +119,7 @@ extension SwiftEditWorkbenchModel {
             canRevealInFolderNavigator: canRevealActiveDocumentInFolderNavigator,
             canStartDictation: canStartDictationHere,
             canManageSnippets: canSnippets,
+            canInsertSnippetVariable: canInsertSnippetTemplateVariable,
             cachedSnippets: canSnippets ? cachedSnippets : []
         )
         elementContextualMenu = ElementContextualMenuState(

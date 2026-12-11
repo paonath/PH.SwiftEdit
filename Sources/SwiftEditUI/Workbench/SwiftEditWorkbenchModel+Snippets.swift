@@ -39,13 +39,17 @@ extension SwiftEditWorkbenchModel {
         return true
     }
 
-    /// Snapshot of right-click snippet menu callbacks and cached snippets for editable `SwiftEditNSTextView` instances (`REQ-006`).
+    /// Snapshot of right-click snippet menu callbacks and cached snippets for editable `SwiftEditNSTextView` instances (`REQ-006`, `REQ-008`).
     public var activeEditorSnippetMenuContext: TextViewSnippetMenuContext? {
         guard canManageOrInsertSnippets else { return nil }
         return TextViewSnippetMenuContext(
             cachedSnippets: cachedSnippets,
+            canInsertVariable: canInsertSnippetTemplateVariable,
             onInsertSnippet: { [weak self] snippetName, range in
                 _ = self?.insertSnippetHere(named: snippetName, at: range)
+            },
+            onInsertVariable: { [weak self] range in
+                _ = self?.presentInsertVariableHere(at: range)
             },
             onSaveAsSnippet: { [weak self] in
                 _ = self?.presentSaveAsSnippet()
@@ -140,14 +144,16 @@ extension SwiftEditWorkbenchModel {
         requestEditorFocus()
     }
 
-    /// Opens `Snippet Manager…` and refreshes `cachedSnippets` to surface any third-party changes in `~/.SwiftEdit/snippets` (`REQ-005`).
+    /// Opens `Snippet Manager…`, refreshes `cachedSnippets`, and loads the initial Master-Detail selection preview on demand (`REQ-005`).
     public func presentSnippetManager(mode: SnippetManagerActionMode = .edit) {
         snippetController.refreshCache()
-        snippetController.managerState = SnippetManagerState(
+        var initialState = SnippetManagerState(
             mode: mode,
             searchQuery: "",
             results: snippetController.cachedSnippets
         )
+        snippetController.reconcileSelectionAndPreview(on: &initialState)
+        snippetController.managerState = initialState
     }
 
     /// Filters `Snippet Manager` entries across `name`, `description`, and on-demand full-text YAML frontmatter properties (`REQ-005`).
@@ -158,6 +164,7 @@ extension SwiftEditWorkbenchModel {
             query: query,
             cachedEntries: snippetController.cachedSnippets
         )
+        snippetController.reconcileSelectionAndPreview(on: &state)
         snippetController.managerState = state
     }
 
@@ -272,6 +279,226 @@ extension SwiftEditWorkbenchModel {
     /// Cancels the Variable Fill dialog without mutating the editor buffer or template file (`REQ-006`).
     public func cancelInsertSnippetVariables() {
         snippetController.insertPromptState = nil
+        requestEditorFocus()
+    }
+}
+
+extension NewSnippetPromptState {
+    /// Live `<kebab-name>.md` preview derived from `name`, or `nil` when `name` is empty or invalid (`REQ-007`).
+    public var derivedFilenamePreview: String? {
+        try? SnippetTemplateCodec.filenameFromName(name)
+    }
+}
+
+/// Master-Detail `Snippet Manager` selection/preview, name-first `New Snippet…`, and guided `Insert Variable Here…` workflows (`REQ-005`, `REQ-007`, `REQ-008`, `UI-005`).
+extension SwiftEditWorkbenchModel {
+    /// Selects `name` inside `Snippet Manager` and loads its confined `SnippetDocument` preview on demand (`REQ-005`, `SEC-003`).
+    @discardableResult
+    public func selectSnippetInManager(named name: String?) -> Bool {
+        guard var state = snippetController.managerState else { return false }
+        let loaded = snippetController.loadPreview(named: name, into: &state)
+        if !loaded, let err = state.previewErrorMessage {
+            statusBannerMessage = err
+        }
+        snippetController.managerState = state
+        return loaded
+    }
+
+    /// Moves the active selection in `Snippet Manager` by `delta` (`-1` for Up, `+1` for Down) and refreshes the right-hand inspector (`REQ-005`, `UI-010`).
+    public func moveSnippetManagerSelection(by delta: Int) {
+        guard let state = snippetController.managerState, !state.results.isEmpty else { return }
+        let currentIndex = state.results.firstIndex { $0.name == state.selectedSnippetName }
+            ?? (delta >= 0 ? -1 : state.results.count)
+        let nextIndex = min(max(currentIndex + delta, 0), state.results.count - 1)
+        _ = selectSnippetInManager(named: state.results[nextIndex].name)
+    }
+
+    /// Opens the currently selected snippet from `Snippet Manager` in a writable editor tab (`REQ-005`).
+    @discardableResult
+    public func editSelectedSnippetFromManager() -> Bool {
+        guard let selectedName = snippetController.managerState?.selectedSnippetName else { return false }
+        return editSnippetFromManager(named: selectedName)
+    }
+
+    /// Closes `Snippet Manager` and invokes contextual `Insert Snippet Here` for the currently selected snippet (`REQ-005`, `REQ-006`).
+    @discardableResult
+    public func insertSelectedSnippetFromManager() -> Bool {
+        guard canManageOrInsertSnippets,
+              let selectedName = snippetController.managerState?.selectedSnippetName else {
+            return false
+        }
+        snippetController.managerState = nil
+        return insertSnippetHere(named: selectedName)
+    }
+
+    /// `true` when `New Snippet…` was opened standalone outside `Snippet Manager` (`REQ-007`).
+    public var isNewSnippetPromptPresented: Bool {
+        get { snippetController.newSnippetPromptState != nil && snippetController.managerState == nil }
+        set { if !newValue { cancelNewSnippetPrompt() } }
+    }
+
+    /// Presents the name-first `New Snippet…` prompt (inline inside `Snippet Manager` if open, or as a standalone sheet) (`REQ-007`).
+    @discardableResult
+    public func presentNewSnippetPrompt() -> Bool {
+        snippetController.saveWizardState = nil
+        snippetController.insertPromptState = nil
+        snippetController.newSnippetPromptState = NewSnippetPromptState()
+        return true
+    }
+
+    /// Validates the entered snippet `name`, blocks silent overwrite on collision, writes canonical YAML frontmatter to `~/.SwiftEdit/snippets/<kebab-name>.md`, refreshes `cachedSnippets`, and opens the file directly in an editor tab (`REQ-007`, `DATA-004`, `SEC-003`).
+    @discardableResult
+    public func commitNewSnippetAndEdit() -> URL? {
+        guard var prompt = snippetController.newSnippetPromptState else { return nil }
+        let trimmedName = prompt.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let canonicalName: String
+        do {
+            let filename = try SnippetTemplateCodec.filenameFromName(trimmedName)
+            canonicalName = try SnippetTemplateCodec.nameFromFilename(filename)
+        } catch {
+            prompt.collidingSnippetName = nil
+            prompt.validationError = "Invalid snippet name: use letters, numbers, spaces, or hyphens without path separators."
+            snippetController.newSnippetPromptState = prompt
+            return nil
+        }
+
+        do {
+            if try snippetController.store.snippetExists(named: trimmedName) {
+                prompt.name = trimmedName
+                prompt.collidingSnippetName = canonicalName
+                prompt.validationError = "A snippet named \"\(canonicalName)\" already exists in ~/.SwiftEdit/snippets."
+                snippetController.newSnippetPromptState = prompt
+                return nil
+            }
+            let savedURL = try snippetController.store.saveSnippet(
+                name: trimmedName,
+                description: "",
+                variables: [],
+                body: "",
+                allowOverwrite: false,
+                lineEnding: .lf
+            )
+            snippetController.newSnippetPromptState = nil
+            snippetController.managerState = nil
+            snippetController.refreshCache()
+            openFile(at: savedURL, withinScope: snippetController.store.snippetsDirectoryURL)
+            if let openedTextCount = activeDocumentSession?.text.utf16.count {
+                currentSelection = SwiftEditCore.TextRange(location: openedTextCount, length: 0)
+                programmaticSelectionToken += 1
+            }
+            statusBannerMessage = "Created snippet \(savedURL.lastPathComponent)."
+            requestEditorFocus()
+            return savedURL
+        } catch {
+            prompt.collidingSnippetName = nil
+            prompt.validationError = "Cannot create snippet: \(error)"
+            snippetController.newSnippetPromptState = prompt
+            return nil
+        }
+    }
+
+    /// Opens the colliding existing snippet directly in an editor tab without modifying its disk contents (`REQ-007`, `DATA-004`).
+    @discardableResult
+    public func openExistingSnippetFromCollision() -> Bool {
+        guard let collidingName = snippetController.newSnippetPromptState?.collidingSnippetName else {
+            return false
+        }
+        snippetController.newSnippetPromptState = nil
+        return editSnippetFromManager(named: collidingName)
+    }
+
+    /// Cancels `New Snippet…` without writing files, returning to `Snippet Manager` if open or restoring editor focus.
+    public func cancelNewSnippetPrompt() {
+        snippetController.newSnippetPromptState = nil
+        if snippetController.managerState == nil {
+            requestEditorFocus()
+        }
+    }
+
+    /// `true` when the guided `Insert Variable Here…` sheet is presented (`REQ-008`).
+    public var isInsertVariableHerePresented: Bool {
+        get { snippetController.insertVariableWizardState != nil }
+        set { if !newValue { cancelInsertVariableHere() } }
+    }
+
+    /// `true` exclusively when the active writable tab is a confined non-symlink `.md` file inside `~/.SwiftEdit/snippets` (`REQ-008`, `SEC-003`).
+    public var canInsertSnippetTemplateVariable: Bool {
+        guard canManageOrInsertSnippets,
+              let fileURL = activeDocumentSession?.fileURL else {
+            return false
+        }
+        return snippetController.store.containsSnippetURL(fileURL)
+    }
+
+    /// Opens the guided `Insert Variable Here…` dialog for an active `~/.SwiftEdit/snippets/*.md` tab, pre-loading any already-declared frontmatter variables (`REQ-008`).
+    @discardableResult
+    public func presentInsertVariableHere(at overrideSelection: SwiftEditCore.TextRange? = nil) -> Bool {
+        guard canInsertSnippetTemplateVariable,
+              let session = activeDocumentSession else {
+            return false
+        }
+        snippetController.saveWizardState = nil
+        snippetController.newSnippetPromptState = nil
+        snippetController.insertPromptState = nil
+        let targetRange = overrideSelection ?? currentSelection
+        let declared = SnippetVariableAuthoringCodec.extractDeclaredVariables(in: session.text)
+        snippetController.insertVariableWizardState = InsertSnippetVariableWizardState(
+            variableName: "",
+            variableType: .text,
+            targetSelection: targetRange,
+            existingVariables: declared
+        )
+        return true
+    }
+
+    /// Populates the guided variable wizard with an already-declared frontmatter variable for one-click placeholder reuse (`REQ-008`).
+    public func selectExistingVariableInWizard(_ definition: SnippetVariableDefinition) {
+        guard var wizard = snippetController.insertVariableWizardState else { return }
+        wizard.variableName = definition.name
+        wizard.variableType = definition.type
+        wizard.validationError = nil
+        snippetController.insertVariableWizardState = wizard
+    }
+
+    /// Registers `- <VarName>: <type>` surgically in line-1 YAML frontmatter and inserts `{{<VarName>}}` at the target cursor in a single undoable `BufferRevision` (`REQ-008`, `BC-003`, `SEC-012`).
+    @discardableResult
+    public func commitInsertVariableHere() -> Bool {
+        guard canInsertSnippetTemplateVariable,
+              var wizard = snippetController.insertVariableWizardState,
+              let activeID = tabSession.activeTabID,
+              var session = sessionsByID[activeID] else {
+            return false
+        }
+        let trimmedName = wizard.variableName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let definition = SnippetVariableDefinition(name: trimmedName, type: wizard.variableType)
+        do {
+            let plan = try SnippetVariableAuthoringCodec.planVariableInsertion(
+                in: session.text,
+                targetSelection: wizard.targetSelection,
+                variable: definition,
+                lineEnding: .lf
+            )
+            _ = try session.applyTextEdits([plan.edit], expectedRevision: session.revision)
+            session.reconcileDirtyState(against: savedBaselineByID[activeID])
+            sessionsByID[activeID] = session
+            try? tabSession.updateTabState(id: activeID, isDirty: session.isDirty, revision: session.revision)
+            currentSelection = plan.caretAfterInsertion
+            programmaticSelectionToken += 1
+            snippetController.insertVariableWizardState = nil
+            scheduleRecoveryPersist()
+            refreshDiagnosticsForActiveDocument()
+            requestEditorFocus()
+            return true
+        } catch {
+            wizard.validationError = "Invalid variable name: start with a letter or underscore and use only ASCII letters, digits, '_', or '-' (max 64 chars)."
+            snippetController.insertVariableWizardState = wizard
+            return false
+        }
+    }
+
+    /// Cancels `Insert Variable Here…` without mutating the editor buffer or `BufferRevision` (`REQ-008`).
+    public func cancelInsertVariableHere() {
+        snippetController.insertVariableWizardState = nil
         requestEditorFocus()
     }
 }

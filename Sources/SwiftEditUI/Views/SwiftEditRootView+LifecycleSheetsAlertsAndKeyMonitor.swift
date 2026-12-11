@@ -116,8 +116,14 @@ extension SwiftEditRootView {
             .sheet(isPresented: $model.isSnippetManagerPresented) {
                 SnippetManagerSheetView(model: model, palette: model.palette)
             }
+            .sheet(isPresented: $model.isNewSnippetPromptPresented) {
+                NewSnippetNameSheetView(model: model, palette: model.palette)
+            }
             .sheet(isPresented: $model.isInsertSnippetVariablesPresented) {
                 InsertSnippetVariablesSheetView(model: model, palette: model.palette)
+            }
+            .sheet(isPresented: $model.isInsertVariableHerePresented) {
+                InsertSnippetVariableSheetView(model: model, palette: model.palette)
             }
     }
 
@@ -279,7 +285,8 @@ extension SwiftEditRootView {
     private static func isModalSheetOrConfirmationActive(on model: SwiftEditWorkbenchModel) -> Bool {
         model.isCheatSheetPresented || model.isAboutSheetPresented || model.isHelpSheetPresented
             || model.isUpdateDialogPresented || model.isSaveAsSnippetPresented
-            || model.isSnippetManagerPresented || model.isInsertSnippetVariablesPresented
+            || model.isSnippetManagerPresented || model.isNewSnippetPromptPresented
+            || model.isInsertSnippetVariablesPresented || model.isInsertVariableHerePresented
             || model.pendingDirtyCloseTabID != nil
             || model.pendingBatchOpenPlan != nil || model.pendingTrashItemURL != nil
             || model.pendingMultilineTerminalSend != nil

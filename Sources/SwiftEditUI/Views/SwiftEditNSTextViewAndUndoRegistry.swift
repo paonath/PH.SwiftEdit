@@ -117,6 +117,9 @@ final class SwiftEditNSTextView: NSTextView {
             customItems.append(item)
         }
         if isEditable, let snippetCtx = snippetMenuContext {
+            if snippetCtx.canInsertVariable {
+                customItems.append(buildInsertVariableHereMenuItem(selection: selectionBeforeMenu))
+            }
             customItems.append(buildInsertSnippetSubmenuItem(context: snippetCtx, selection: selectionBeforeMenu))
         }
         if !customItems.isEmpty {
@@ -224,6 +227,18 @@ extension SwiftEditNSTextView {
         let range: SwiftEditCore.TextRange
     }
 
+    fileprivate func buildInsertVariableHereMenuItem(selection: NSRange) -> NSMenuItem {
+        let capturedRange = SwiftEditCore.TextRange(location: max(0, selection.location), length: max(0, selection.length))
+        let item = NSMenuItem(
+            title: "Insert Variable Here…",
+            action: #selector(handleInsertVariableHereMenuAction(_:)),
+            keyEquivalent: ""
+        )
+        item.target = self
+        item.representedObject = capturedRange
+        return item
+    }
+
     fileprivate func buildInsertSnippetSubmenuItem(context: TextViewSnippetMenuContext, selection: NSRange) -> NSMenuItem {
         let capturedRange = SwiftEditCore.TextRange(location: max(0, selection.location), length: max(0, selection.length))
         let rootItem = NSMenuItem(title: "Insert Snippet Here", action: nil, keyEquivalent: "")
@@ -288,6 +303,20 @@ extension SwiftEditNSTextView {
         snippetMenuContext?.onOpenSnippetManager()
     }
 
+    @objc fileprivate func handleInsertVariableHereMenuAction(_ sender: Any?) {
+        guard isEditable else { return }
+        let captured = (sender as? NSMenuItem)?.representedObject as? SwiftEditCore.TextRange
+        if let captured {
+            let targetNSRange = NSRange(location: captured.location, length: captured.length)
+            if NSMaxRange(targetNSRange) <= (textStorage?.length ?? 0), selectedRange() != targetNSRange {
+                setSelectedRange(targetNSRange)
+            }
+        }
+        snippetMenuContext?.onInsertVariable?(captured)
+    }
+}
+
+extension SwiftEditNSTextView {
     func notifyProgrammaticTextOrStyleMutation() {
         scanState.textMutationToken &+= 1
         updateLiveWordOccurrencesAndInvalidate(force: true)

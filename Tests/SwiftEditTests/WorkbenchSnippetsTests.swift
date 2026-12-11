@@ -286,11 +286,259 @@ struct WorkbenchSnippetsTests {
         let hostView = VStack {
             SaveAsSnippetSheetView(model: model, palette: model.palette)
             SnippetManagerSheetView(model: model, palette: model.palette)
+            NewSnippetNameSheetView(model: model, palette: model.palette)
             InsertSnippetVariablesSheetView(model: model, palette: model.palette)
+            InsertSnippetVariableSheetView(model: model, palette: model.palette)
         }
         let hosting = NSHostingView(rootView: hostView)
-        hosting.frame = NSRect(x: 0, y: 0, width: 540, height: 480)
+        hosting.frame = NSRect(x: 0, y: 0, width: 760, height: 640)
         hosting.layoutSubtreeIfNeeded()
-        #expect(hosting.bounds.width == 540)
+        #expect(hosting.bounds.width == 760)
+    }
+
+    @Test("P5b & N5 [Security]: Master-Detail Snippet Manager auto-selects and loads preview on demand, navigates with up/down arrows, inserts from inspector into active tab, and quarantines escaping symlinks fail-closed")
+    func p5bAndN5MasterDetailInspectorSelectionArrowNavigationInsertAndSymlinkQuarantine() throws {
+        // GIVEN two valid snippets in ~/.SwiftEdit/snippets plus an escaping symlink evil.md and an active writable tab
+        let harness = try Self.makeHarness()
+        defer { try? FileManager.default.removeItem(at: harness.rootDir) }
+        let model = harness.model
+
+        try "---\ndescription: Primo template\nvariables:\n  - Client: text\n---\nCiao {{Client}}".write(
+            to: harness.snippetsDir.appendingPathComponent("alpha-note.md"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try "---\ndescription: Secondo template\nvariables: []\n---\nBlocco fisso SQL".write(
+            to: harness.snippetsDir.appendingPathComponent("beta-query.md"),
+            atomically: true,
+            encoding: .utf8
+        )
+        let outsideSecret = harness.rootDir.appendingPathComponent("outside-secret.md")
+        try "TOP SECRET".write(to: outsideSecret, atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(
+            at: harness.snippetsDir.appendingPathComponent("evil.md"),
+            withDestinationURL: outsideSecret
+        )
+
+        model.newUntitledTab()
+        model.handleEditorTextChanged("Header\n")
+        model.selectRange(TextRange(location: 7, length: 0))
+
+        // WHEN opening Snippet Manager, moving selection down, inserting from inspector, and probing symlink preview/edit/delete
+        model.presentSnippetManager()
+        let initialSelected = model.snippetController.managerState?.selectedSnippetName
+        let initialFilename = model.snippetController.managerState?.selectedFilename
+        let initialPreviewVars = model.snippetController.managerState?.selectedPreview?.variables
+
+        model.moveSnippetManagerSelection(by: 1)
+        let secondSelected = model.snippetController.managerState?.selectedSnippetName
+        let secondPreviewBody = model.snippetController.managerState?.selectedPreview?.body
+        let insertedFromManager = model.insertSelectedSnippetFromManager()
+        let managerClosedAfterInsert = !model.isSnippetManagerPresented
+
+        model.presentSnippetManager()
+        let refreshBeforePreview = model.snippetController.cacheRefreshCount
+        let symlinkPreviewAllowed = model.selectSnippetInManager(named: "evil")
+        let stalePreviewAfterSymlink = model.snippetController.managerState?.selectedPreview
+        let previewErrorAfterSymlink = model.snippetController.managerState?.previewErrorMessage
+        let refreshAfterPreview = model.snippetController.cacheRefreshCount
+        let symlinkEditAllowed = model.editSnippetFromManager(named: "evil")
+        model.requestDeleteSnippetFromManager(named: "evil")
+        let symlinkDeleteAllowed = model.confirmPendingSnippetDelete()
+
+        // THEN Master-Detail auto-loads alpha-note.md preview, arrow-down selects beta-query.md, Insert writes body into active tab, and evil.md fails closed
+        #expect(initialSelected == "alpha note")
+        #expect(initialFilename == "alpha-note.md")
+        #expect(initialPreviewVars == [SnippetVariableDefinition(name: "Client", type: .text)])
+        #expect(secondSelected == "beta query")
+        #expect(secondPreviewBody == "Blocco fisso SQL")
+        #expect(insertedFromManager == true)
+        #expect(managerClosedAfterInsert == true)
+        #expect(model.activeDocumentSession?.text == "Header\nBlocco fisso SQL")
+        #expect(symlinkPreviewAllowed == false)
+        #expect(stalePreviewAfterSymlink == nil)
+        #expect(previewErrorAfterSymlink != nil)
+        #expect(refreshAfterPreview == refreshBeforePreview)
+        #expect(symlinkEditAllowed == false)
+        #expect(symlinkDeleteAllowed == false)
+        #expect((try? String(contentsOf: outsideSecret, encoding: .utf8)) == "TOP SECRET")
+    }
+
+    @Test("P7 & N7 [Security]: Name-first New Snippet derives <kebab>.md, blocks overwrite on collision (allowing Open Existing), writes canonical frontmatter scaffold, refreshes cache, and opens file in editor tab")
+    func p7AndN7NameFirstNewSnippetCreatesFrontmatterOpensEditorAndProtectsCollisions() throws {
+        // GIVEN an initialized workbench with an existing snippet existing-query.md
+        let harness = try Self.makeHarness()
+        defer { try? FileManager.default.removeItem(at: harness.rootDir) }
+        let model = harness.model
+        let existingRaw = "---\ndescription: Preesistente SQL\nvariables: []\n---\nSELECT 1;"
+        let existingURL = harness.snippetsDir.appendingPathComponent("existing-query.md")
+        try existingRaw.write(to: existingURL, atomically: true, encoding: .utf8)
+        model.snippetController.refreshCache()
+
+        // WHEN opening New Snippet from Snippet Manager, probing invalid & colliding names, and creating "template sql"
+        model.presentSnippetManager()
+        let promptOpened = model.presentNewSnippetPrompt()
+        model.snippetController.newSnippetPromptState?.name = "../escape"
+        let traversalCreated = model.commitNewSnippetAndEdit()
+        let traversalError = model.snippetController.newSnippetPromptState?.validationError
+
+        model.snippetController.newSnippetPromptState?.name = "existing query"
+        let collisionCreated = model.commitNewSnippetAndEdit()
+        let collidingName = model.snippetController.newSnippetPromptState?.collidingSnippetName
+
+        model.snippetController.newSnippetPromptState?.name = "template sql"
+        let previewFilename = model.snippetController.newSnippetPromptState?.derivedFilenamePreview
+        let createdURL = model.commitNewSnippetAndEdit()
+
+        // Edit the opened template-sql.md buffer as a normal Markdown file with frontmatter and press Cmd+S
+        let openedTextAfterCreate = model.activeDocumentSession?.text
+        let openedFileURL = model.activeDocumentSession?.fileURL
+        let refreshBeforeSave = model.snippetController.cacheRefreshCount
+        model.handleEditorTextChanged("---\ndescription: Template SQL standard\nvariables: []\n---\nSELECT * FROM users;")
+        model.saveActiveDocument()
+
+        // Also verify Open Existing Snippet on collision opens existing-query.md without overwriting disk bytes
+        _ = model.presentNewSnippetPrompt()
+        model.snippetController.newSnippetPromptState?.name = "existing query"
+        _ = model.commitNewSnippetAndEdit()
+        let openedExisting = model.openExistingSnippetFromCollision()
+
+        // THEN invalid names fail closed, collisions preserve existing bytes, and "template sql" creates template-sql.md and opens it directly in the editor
+        #expect(promptOpened == true)
+        #expect(traversalCreated == nil)
+        #expect(traversalError != nil)
+        #expect(collisionCreated == nil)
+        #expect(collidingName == "existing query")
+        #expect((try? String(contentsOf: existingURL, encoding: .utf8)) == existingRaw)
+        #expect(previewFilename == "template-sql.md")
+        #expect(createdURL?.lastPathComponent == "template-sql.md")
+        #expect(model.snippetController.managerState == nil)
+        #expect(model.snippetController.newSnippetPromptState == nil)
+        #expect(openedFileURL?.lastPathComponent == "template-sql.md")
+        #expect(openedTextAfterCreate == "---\ndescription: \"\"\nvariables: []\n---\n")
+        #expect(model.snippetController.cacheRefreshCount == refreshBeforeSave + 1)
+        #expect(model.cachedSnippets.first(where: { $0.name == "template sql" })?.description == "Template SQL standard")
+        #expect(openedExisting == true)
+        #expect(model.activeDocumentSession?.fileURL?.lastPathComponent == "existing-query.md")
+        #expect(model.activeDocumentSession?.text == existingRaw)
+    }
+
+    @Test("P8 & N8 [Security]: Guided Insert Variable Here is gated strictly to ~/.SwiftEdit/snippets/*.md across right-click NSMenu and Cmd+Return, preserves custom frontmatter, deduplicates reused variables, and undoes in one Cmd+Z")
+    func p8AndN8GuidedInsertVariableHereScopedToSnippetsPreservesFrontmatterAndUndoesInOneStep() throws {
+        // GIVEN an untitled tab, a regular .md file outside ~/.SwiftEdit/snippets, a symlinked snippet, and a valid template-sql.md inside ~/.SwiftEdit/snippets
+        let harness = try Self.makeHarness()
+        defer { try? FileManager.default.removeItem(at: harness.rootDir) }
+        let model = harness.model
+
+        // 1) Untitled tab -> gated OFF
+        model.newUntitledTab()
+        model.handleEditorTextChanged("SELECT ")
+        let allowedOnUntitled = model.canInsertSnippetTemplateVariable
+        let presentedOnUntitled = model.presentInsertVariableHere()
+
+        // 2) Regular .md outside ~/.SwiftEdit/snippets and symlink inside ~/.SwiftEdit/snippets -> gated OFF
+        let externalMD = harness.rootDir.appendingPathComponent("outside-notes.md")
+        try "# Notes".write(to: externalMD, atomically: true, encoding: .utf8)
+        let symlinkInSnippets = harness.snippetsDir.appendingPathComponent("linked-notes.md")
+        try FileManager.default.createSymbolicLink(at: symlinkInSnippets, withDestinationURL: externalMD)
+        let symlinkRecognizedAsSnippet = model.snippetController.store.containsSnippetURL(symlinkInSnippets)
+        model.openFile(at: externalMD, withinScope: harness.rootDir)
+        let allowedOnExternalMD = model.canInsertSnippetTemplateVariable
+        _ = model.presentElementContextualMenu()
+        let externalPaletteHasInsertVar = model.elementContextualMenu?.groups
+            .flatMap(\.actions)
+            .contains(where: { $0.kind == .insertSnippetVariable }) ?? false
+        model.closeElementContextualMenu()
+
+        // 3) Valid ~/.SwiftEdit/snippets/template-sql.md -> gated ON across right-click NSMenu and Cmd+Return palette
+        let snippetURL = harness.snippetsDir.appendingPathComponent("template-sql.md")
+        let initialSnippet = "---\ndescription: Query SQL\nauthor: Ergon\nvariables: []\n---\nSELECT * FROM "
+        try initialSnippet.write(to: snippetURL, atomically: true, encoding: .utf8)
+        model.openFile(at: snippetURL, withinScope: harness.snippetsDir)
+        let allowedOnSnippet = model.canInsertSnippetTemplateVariable
+
+        // Check right-click NSMenu exposes "Insert Variable Here…" at captured cursor offset
+        let textView = SwiftEditNSTextView(usingTextLayoutManager: true)
+        textView.isEditable = true
+        textView.allowsUndo = true
+        textView.string = initialSnippet
+        let caretAtEnd = initialSnippet.utf16.count
+        textView.setSelectedRange(NSRange(location: caretAtEnd, length: 0))
+        textView.snippetMenuContext = model.activeEditorSnippetMenuContext
+        let rightClickMenu = try #require(textView.menu(for: NSEvent()))
+        let insertVarMenuItem = try #require(rightClickMenu.items.first(where: { $0.title == "Insert Variable Here…" }))
+        _ = textView.perform(insertVarMenuItem.action, with: insertVarMenuItem)
+
+        // Probe invalid injection variable name -> fails closed without incrementing BufferRevision
+        let rev0 = try #require(model.activeDocumentSession?.revision)
+        model.snippetController.insertVariableWizardState?.variableName = "bad: key\n---\npwn"
+        let injectedCommitted = model.commitInsertVariableHere()
+        let revAfterInjection = model.activeDocumentSession?.revision
+
+        // Probe valid TableName: text -> updates frontmatter preserving author: Ergon and inserts {{TableName}} in 1 BufferRevision
+        model.snippetController.insertVariableWizardState?.variableName = "TableName"
+        model.snippetController.insertVariableWizardState?.variableType = .text
+        let firstCommitted = model.commitInsertVariableHere()
+        let rev1 = model.activeDocumentSession?.revision
+
+        // Advance buffer and initialize coordinator on docBeforeSecond to test single-step Cmd+Z undo on combined frontmatter + body edit
+        let docAfterFirst = try #require(model.activeDocumentSession)
+        model.handleEditorTextChanged(docAfterFirst.text + " WHERE id = ")
+        let docBeforeSecond = try #require(model.activeDocumentSession)
+        textView.string = docBeforeSecond.text
+        let coordinator = TextKit2EditorView.Coordinator(
+            onTextChange: { _ in },
+            onSelectionChange: { _ in },
+            onSmartNewline: { _ in nil },
+            onListIndent: { _ in .notApplicable }
+        )
+        coordinator.undoRegistry = model.undoRegistry
+        coordinator.activeDocumentID = docBeforeSecond.id
+        textView.delegate = coordinator
+        model.selectRange(TextRange(location: docBeforeSecond.text.utf16.count, length: 0))
+
+        _ = model.presentElementContextualMenu()
+        let insertVarAction = try #require(
+            model.elementContextualMenu?.groups
+                .flatMap(\.actions)
+                .first(where: { $0.kind == .insertSnippetVariable })
+        )
+        _ = model.performElementContextualAction(insertVarAction)
+        // Verify quick-reuse chip selection populates wizard fields, then Cancel check -> zero mutation
+        let existingDef = try #require(model.snippetController.insertVariableWizardState?.existingVariables.first)
+        model.selectExistingVariableInWizard(existingDef)
+        let reusedNameInWizard = model.snippetController.insertVariableWizardState?.variableName
+        let revBeforeCancel = model.activeDocumentSession?.revision
+        model.cancelInsertVariableHere()
+        let revAfterCancel = model.activeDocumentSession?.revision
+
+        // Re-open, add FilterDate: date, then test single Cmd+Z undo
+        _ = model.presentInsertVariableHere(at: TextRange(location: docBeforeSecond.text.utf16.count, length: 0))
+        model.snippetController.insertVariableWizardState?.variableName = "FilterDate"
+        model.snippetController.insertVariableWizardState?.variableType = .date
+        let secondCommitted = model.commitInsertVariableHere()
+        let docAfterSecond = try #require(model.activeDocumentSession)
+        coordinator.applyProgrammaticTextUpdate(docAfterSecond.text, to: textView, documentID: docAfterSecond.id)
+        try #require(coordinator.undoManager(for: textView)).undo()
+
+        // THEN scope gates, frontmatter preservation, single-revision increment, and single Cmd+Z undo all hold
+        #expect(allowedOnUntitled == false)
+        #expect(presentedOnUntitled == false)
+        #expect(symlinkRecognizedAsSnippet == false)
+        #expect(allowedOnExternalMD == false)
+        #expect(externalPaletteHasInsertVar == false)
+        #expect(allowedOnSnippet == true)
+        #expect(insertVarMenuItem.title == "Insert Variable Here…")
+        #expect(injectedCommitted == false)
+        #expect(revAfterInjection == rev0)
+        #expect(firstCommitted == true)
+        #expect(rev1 == rev0.next())
+        #expect(docAfterFirst.text == "---\ndescription: Query SQL\nauthor: Ergon\nvariables:\n  - TableName: text\n---\nSELECT * FROM {{TableName}}")
+        #expect(insertVarAction.title == "Insert Variable Here…")
+        #expect(reusedNameInWizard == "TableName")
+        #expect(revAfterCancel == revBeforeCancel)
+        #expect(secondCommitted == true)
+        #expect(docAfterSecond.text == "---\ndescription: Query SQL\nauthor: Ergon\nvariables:\n  - TableName: text\n  - FilterDate: date\n---\nSELECT * FROM {{TableName}} WHERE id = {{FilterDate}}")
+        #expect(textView.string == docBeforeSecond.text)
     }
 }

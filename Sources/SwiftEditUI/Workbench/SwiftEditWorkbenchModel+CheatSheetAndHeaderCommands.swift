@@ -122,6 +122,8 @@ extension SwiftEditWorkbenchModel {
             return revealActiveDocumentInFolderNavigator()
         case .startDictationHere:
             return startDictationHere()
+        case .newSnippet:
+            return presentNewSnippetPrompt()
         case .saveAsSnippet:
             return presentSaveAsSnippet()
         case .openSnippetManager:
@@ -129,6 +131,8 @@ extension SwiftEditWorkbenchModel {
             return true
         case .insertSnippet(let snippetName):
             return insertSnippetHere(named: snippetName, at: selection)
+        case .insertSnippetVariable:
+            return presentInsertVariableHere(at: selection)
         default:
             return nil
         }
