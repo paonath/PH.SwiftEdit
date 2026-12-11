@@ -7,6 +7,8 @@ import AppKit
 
 /// Pure viewport range helpers and decomposed `@MainActor` TextKit 2 rendering-attribute highlight passes (`UI-006`, `UI-007`, `UI-012`).
 public enum TextKit2ViewportHighlightApplier {
+    /// Hard UTF-16 cap used when `NSTextViewportLayoutController.viewportRange` is `nil` so unlaid-out large buffers never materialize `docRange` (`CWE-400`, `UI-012`).
+    public static let maxFallbackViewportUTF16 = 8_192
 
     /// Returns `true` when `[location, location + length)` intersects `visibleRange` (or when `visibleRange` is unbounded).
     public static func intersectsVisible(location: Int, length: Int, visibleRange: NSRange?) -> Bool {
@@ -39,25 +41,61 @@ public enum TextKit2ViewportHighlightApplier {
         let boldFont: NSFont
 
         func makeTextRange(location: Int, length: Int) -> NSTextRange? {
-            guard location >= 0, length > 0, location + length <= totalUTF16,
-                  location + length >= visibleStart && location <= visibleEnd else {
+            guard location >= 0, length > 0, location + length <= totalUTF16 else {
                 return nil
             }
+            let clampedStart = max(location, visibleStart)
+            let clampedEnd = min(location + length, visibleEnd)
+            guard clampedEnd > clampedStart else {
+                return nil
+            }
+            let clampedLength = clampedEnd - clampedStart
             let start: (any NSTextLocation)?
-            if location >= visStart {
-                start = contentManager.location(targetRange.location, offsetBy: location - visStart)
+            if clampedStart >= visStart {
+                start = contentManager.location(targetRange.location, offsetBy: clampedStart - visStart)
             } else {
-                start = contentManager.location(docRange.location, offsetBy: location)
+                start = contentManager.location(docRange.location, offsetBy: clampedStart)
             }
             guard let start,
-                  let end = contentManager.location(start, offsetBy: length) else {
+                  let end = contentManager.location(start, offsetBy: clampedLength) else {
                 return nil
             }
             return NSTextRange(location: start, end: end)
         }
     }
 
-    /// Applies non-mutating TextKit 2 rendering attributes strictly over the active viewport range (`±256` UTF-16 overscan),
+    /// Resolves the active TextKit 2 viewport range, falling back to a caret-centered `<= 8,192` UTF-16 window instead of `docRange` when `viewportRange` is not yet laid out (`CWE-400`, `UI-012`).
+    @MainActor
+    static func resolveBoundedViewportRange(
+        in layoutManager: NSTextLayoutManager,
+        contentManager: NSTextContentManager,
+        totalUTF16: Int,
+        caretLocation: Int
+    ) -> (range: NSTextRange, visStart: Int, visEnd: Int) {
+        let docRange = contentManager.documentRange
+        if let viewportRange = layoutManager.textViewportLayoutController.viewportRange {
+            let start = max(0, contentManager.offset(from: docRange.location, to: viewportRange.location))
+            let end = min(totalUTF16, max(start, contentManager.offset(from: docRange.location, to: viewportRange.endLocation)))
+            if end > start {
+                return (viewportRange, start, end)
+            }
+        }
+        guard totalUTF16 > maxFallbackViewportUTF16 else {
+            return (docRange, 0, totalUTF16)
+        }
+        let half = maxFallbackViewportUTF16 / 2
+        let clampedCaret = min(max(0, caretLocation), totalUTF16)
+        let start = max(0, min(clampedCaret - half, totalUTF16 - maxFallbackViewportUTF16))
+        let end = min(totalUTF16, start + maxFallbackViewportUTF16)
+        if let startLoc = contentManager.location(docRange.location, offsetBy: start),
+           let endLoc = contentManager.location(startLoc, offsetBy: end - start),
+           let bounded = NSTextRange(location: startLoc, end: endLoc) {
+            return (bounded, start, end)
+        }
+        return (docRange, 0, totalUTF16)
+    }
+
+    /// Applies non-mutating TextKit 2 rendering attributes strictly over the bounded active viewport range without invalidating fragments above `viewportRange.location`,
     /// skipping redundant passes when `HighlightRenderSignature` matches `coordinator.lastHighlightSnapshot` (`REQ-004`, `UI-007`).
     @MainActor
     @discardableResult
@@ -85,29 +123,24 @@ public enum TextKit2ViewportHighlightApplier {
             return cleared
         }
 
-        let targetRange = layoutManager.textViewportLayoutController.viewportRange ?? docRange
-        let visStart = max(0, contentManager.offset(from: docRange.location, to: targetRange.location))
-        let visEnd = min(totalUTF16, max(visStart, contentManager.offset(from: docRange.location, to: targetRange.endLocation)))
-        let visibleStart = max(0, visStart - 256)
-        let visibleEnd = min(totalUTF16, visEnd + 256)
+        let effectiveOccurrences = textView.effectiveWordOccurrenceRanges
+        coordinator.wordOccurrenceRanges = effectiveOccurrences
+        coordinator.viewportState.activeHighlightProjection = highlightProjection
+        coordinator.viewportState.activeLintDiagnostics = lintDiagnostics
 
         let signature = TextKit2EditorView.Coordinator.HighlightRenderSignature(
             documentID: documentID,
             revision: bufferRevision,
             palette: palette,
             fontSizePoints: fontSizePoints,
-            visibleStart: visibleStart,
-            visibleEnd: visibleEnd,
             highlightProjection: highlightProjection,
-            lintDiagnostics: lintDiagnostics
+            lintDiagnostics: lintDiagnostics,
+            wordOccurrenceRanges: effectiveOccurrences
         )
         if !force && coordinator.lastHighlightSnapshot == signature {
             return false
         }
         coordinator.lastHighlightSnapshot = signature
-
-        let effectiveOccurrences = textView.effectiveWordOccurrenceRanges
-        coordinator.wordOccurrenceRanges = effectiveOccurrences
 
         let hasAnyHighlights = !highlightProjection.backtickSpans.isEmpty
             || !effectiveOccurrences.isEmpty
@@ -120,21 +153,68 @@ public enum TextKit2ViewportHighlightApplier {
             return false
         }
 
-        let clearRange = resolveExpandedClearRange(
+        let sel = textView.selectedRange()
+        let bounded = resolveBoundedViewportRange(
+            in: layoutManager,
             contentManager: contentManager,
-            docRange: docRange,
-            targetRange: targetRange,
-            visibleStart: visibleStart,
-            visibleEnd: visibleEnd
+            totalUTF16: totalUTF16,
+            caretLocation: sel.location
         )
-        layoutManager.setRenderingAttributes([:], for: clearRange)
-        layoutManager.invalidateRenderingAttributes(for: clearRange)
+        layoutManager.setRenderingAttributes([:], for: bounded.range)
+        layoutManager.invalidateRenderingAttributes(for: bounded.range)
         coordinator.hadNonMutatingHighlights = hasAnyHighlights
         guard hasAnyHighlights else {
-            layoutManager.invalidateLayout(for: clearRange)
+            layoutManager.invalidateLayout(for: bounded.range)
             return true
         }
 
+        applyFragmentOverlayHighlights(
+            highlightProjection: highlightProjection,
+            lintDiagnostics: lintDiagnostics,
+            in: layoutManager,
+            contentManager: contentManager,
+            docRange: docRange,
+            targetRange: bounded.range,
+            totalUTF16: totalUTF16,
+            visStart: bounded.visStart,
+            visibleStart: bounded.visStart,
+            visibleEnd: bounded.visEnd,
+            table: coordinator.renderingAttributeTable,
+            boldFont: coordinator.cachedBoldFont
+        )
+        applyWordOccurrences(
+            effectiveOccurrences,
+            selectedRange: sel,
+            in: layoutManager,
+            contentManager: contentManager,
+            docStart: docRange.location,
+            anchorLocation: bounded.range.location,
+            anchorOffset: bounded.visStart,
+            rangeStart: bounded.visStart,
+            rangeEnd: bounded.visEnd,
+            table: coordinator.renderingAttributeTable
+        )
+
+        layoutManager.invalidateLayout(for: bounded.range)
+        return true
+    }
+
+    /// Applies non-mutating backtick, bracket, and lint rendering attributes onto a single TextKit 2 fragment or bounded viewport slice (`UI-007`, `UI-012`).
+    @MainActor
+    static func applyFragmentOverlayHighlights(
+        highlightProjection: EditorHighlightProjection,
+        lintDiagnostics: [MarkdownLintDiagnostic],
+        in layoutManager: NSTextLayoutManager,
+        contentManager: NSTextContentManager,
+        docRange: NSTextRange,
+        targetRange: NSTextRange,
+        totalUTF16: Int,
+        visStart: Int,
+        visibleStart: Int,
+        visibleEnd: Int,
+        table: EditorRenderingAttributeTable,
+        boldFont: NSFont
+    ) {
         let ctx = ViewportContext(
             layoutManager: layoutManager,
             contentManager: contentManager,
@@ -144,30 +224,14 @@ public enum TextKit2ViewportHighlightApplier {
             visStart: visStart,
             visibleStart: visibleStart,
             visibleEnd: visibleEnd,
-            table: coordinator.renderingAttributeTable,
-            boldFont: coordinator.cachedBoldFont
+            table: table,
+            boldFont: boldFont
         )
-
         applyBacktickSpans(highlightProjection.backtickSpans, in: ctx)
-        applyWordOccurrences(
-            effectiveOccurrences,
-            selectedRange: textView.selectedRange(),
-            in: layoutManager,
-            contentManager: contentManager,
-            docStart: docRange.location,
-            anchorLocation: targetRange.location,
-            anchorOffset: visStart,
-            rangeStart: visibleStart,
-            rangeEnd: visibleEnd,
-            table: ctx.table
-        )
         applyNestedBracketPairs(highlightProjection.bracketPairs, in: ctx)
         applyActiveBracketPair(highlightProjection.activeBracketPair, in: ctx)
         applyLintUnderlines(lintDiagnostics, in: ctx)
         applyUnbalancedBrackets(highlightProjection.unbalancedBrackets, in: ctx)
-
-        layoutManager.invalidateLayout(for: clearRange)
-        return true
     }
 
     @MainActor
@@ -262,22 +326,6 @@ public enum TextKit2ViewportHighlightApplier {
             : contentManager.location(docStart, offsetBy: location)
         guard let start, let end = contentManager.location(start, offsetBy: length) else { return nil }
         return NSTextRange(location: start, end: end)
-    }
-
-    @MainActor
-    private static func resolveExpandedClearRange(
-        contentManager: NSTextContentManager,
-        docRange: NSTextRange,
-        targetRange: NSTextRange,
-        visibleStart: Int,
-        visibleEnd: Int
-    ) -> NSTextRange {
-        if let clearStart = contentManager.location(docRange.location, offsetBy: visibleStart),
-           let clearEnd = contentManager.location(clearStart, offsetBy: visibleEnd - visibleStart),
-           let expanded = NSTextRange(location: clearStart, end: clearEnd) {
-            return expanded
-        }
-        return targetRange
     }
 }
 
@@ -460,20 +508,21 @@ extension TextKit2EditorView {
         textView.isEditable = isEditable
         textView.isSelectable = true
         textView.isHorizontallyResizable = !isWordWrapEnabled
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         if isWordWrapEnabled {
-            let width = max(120, scrollView.contentSize.width)
-            textView.maxSize = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
             textView.textContainer?.widthTracksTextView = true
-            textView.textContainer?.containerSize = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
-            if textView.frame.width != width {
-                textView.frame.size.width = width
+            let contentWidth = scrollView.contentSize.width
+            if contentWidth > 0 {
+                textView.textContainer?.containerSize = NSSize(width: contentWidth, height: CGFloat.greatestFiniteMagnitude)
+                if textView.frame.width != contentWidth {
+                    textView.frame.size.width = contentWidth
+                }
             }
             if scrollView.documentVisibleRect.origin.x > 0 {
                 scrollView.contentView.scroll(to: NSPoint(x: 0, y: scrollView.documentVisibleRect.origin.y))
                 scrollView.reflectScrolledClipView(scrollView.contentView)
             }
         } else {
-            textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
             textView.textContainer?.widthTracksTextView = false
             textView.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         }

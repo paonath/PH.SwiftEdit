@@ -88,6 +88,8 @@ extension SwiftEditWorkbenchModel {
             if caches.bracketTopologyCache?.id == id { caches.bracketTopologyCache = nil }
             if caches.backtickCache?.id == id { caches.backtickCache = nil }
             if caches.previewCache?.id == id { caches.previewCache = nil }
+            if caches.statusBar.markdownWordCount?.id == id { caches.statusBar.markdownWordCount = nil }
+            if caches.statusBar.enrichedMetrics?.id == id { caches.statusBar.enrichedMetrics = nil }
             if tabSession.tabs.isEmpty {
                 caches.diagnosticsTask?.cancel()
                 diffCoordinator.clear()
@@ -539,17 +541,40 @@ extension SwiftEditWorkbenchModel {
 
 /// Enriched status-bar selection/word metrics, interactive Encoding conversion/reopen, and confined `.git/HEAD` branch badge (`REQ-012`, `SEC-003`, `SEC-004`, `DATA-006`).
 extension SwiftEditWorkbenchModel {
-    /// Selection character/line counters and Markdown word count for the active tab (`REQ-012`).
+    /// Selection character/line counters and Markdown word count for the active tab, cached per `(DocumentID, BufferRevision, selection)` (`REQ-012`, `PERF-012`).
     public var activeEnrichedStatusBarMetrics: EnrichedStatusBarMetrics {
         guard let activeID = tabSession.activeTabID,
               workspaceState.activeBinaryInspection == nil,
               let session = sessionsByID[activeID] else { return EnrichedStatusBarMetrics() }
-        let lang = tabSession.tabs.first { $0.id == activeID }?.language ?? .plainText
-        return EnrichedStatusBarMetrics.evaluate(
-            snapshot: session.snapshot,
+        let isMarkdown = (tabSession.tabs.first { $0.id == activeID }?.language ?? .plainText) == .markdown
+        if let cached = caches.statusBar.enrichedMetrics,
+           cached.id == session.id,
+           cached.revision == session.revision,
+           cached.selection == currentSelection,
+           cached.isMarkdown == isMarkdown {
+            return cached.value
+        }
+        let snap = session.snapshot
+        var wordCount: Int?
+        if isMarkdown && !snap.isBinaryReadOnly && !snap.isDegradedPlainText {
+            if let cachedWords = caches.statusBar.markdownWordCount,
+               cachedWords.id == snap.id,
+               cachedWords.revision == snap.revision {
+                wordCount = cachedWords.count
+            } else {
+                let counted = EnrichedStatusBarMetrics.countMarkdownWords(in: snap.text)
+                caches.statusBar.markdownWordCount = (snap.id, snap.revision, counted)
+                wordCount = counted
+            }
+        }
+        let evaluated = EnrichedStatusBarMetrics.evaluate(
+            snapshot: snap,
             selection: currentSelection,
-            isMarkdown: lang == .markdown
+            isMarkdown: isMarkdown,
+            cachedWordCount: wordCount
         )
+        caches.statusBar.enrichedMetrics = (snap.id, snap.revision, currentSelection, isMarkdown, evaluated)
+        return evaluated
     }
 
     /// Current Git branch read via confined zero-subprocess `.git/HEAD` lookup inside the granted workspace scope (`REQ-012`, `SEC-004`).
@@ -557,7 +582,14 @@ extension SwiftEditWorkbenchModel {
         guard let scope = workspaceState.grantedScopeRootURL ?? workspaceState.selectedFolderURL else { return nil }
         let activeFileDir = tabSession.activeTabID.flatMap { sessionsByID[$0]?.fileURL?.deletingLastPathComponent() }
         let startURL = activeFileDir ?? workspaceState.selectedFolderURL ?? scope
-        return GitHeadBranchReader.readBranchName(startingAt: startURL, withinScope: scope, fileSystem: deps.fileSystem)
+        if let cached = caches.statusBar.gitBranch,
+           cached.startURL == startURL,
+           cached.scopeURL == scope {
+            return cached.branch
+        }
+        let resolved = GitHeadBranchReader.readBranchName(startingAt: startURL, withinScope: scope, fileSystem: deps.fileSystem)
+        caches.statusBar.gitBranch = (startURL, scope, resolved)
+        return resolved
     }
 
     /// Sets the target `TextEncoding` for the active writable tab's next Save (`REQ-012`, `DATA-004`).

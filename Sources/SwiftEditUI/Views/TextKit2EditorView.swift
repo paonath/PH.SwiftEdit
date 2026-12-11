@@ -185,24 +185,33 @@ extension TextKit2EditorView {
             coordinatorRef.lastHighlightSnapshot = nil
             if let layoutManager = textView.textLayoutManager,
                let contentManager = layoutManager.textContentManager {
-                let docRange = contentManager.documentRange
-                let targetRange = layoutManager.textViewportLayoutController.viewportRange ?? docRange
+                let totalUTF16 = textView.textStorage?.length ?? 0
+                let bounded = TextKit2ViewportHighlightApplier.resolveBoundedViewportRange(
+                    in: layoutManager,
+                    contentManager: contentManager,
+                    totalUTF16: totalUTF16,
+                    caretLocation: textView.selectedRange().location
+                )
                 if ranges.isEmpty {
-                    layoutManager.setRenderingAttributes([:], for: targetRange)
+                    layoutManager.setRenderingAttributes([:], for: bounded.range)
                 }
-                layoutManager.invalidateRenderingAttributes(for: targetRange)
-                layoutManager.invalidateLayout(for: targetRange)
+                layoutManager.invalidateRenderingAttributes(for: bounded.range)
+                layoutManager.invalidateLayout(for: bounded.range)
                 layoutManager.textViewportLayoutController.layoutViewport()
             }
         }
+        context.coordinator.viewportState.activeHighlightProjection = highlightProjection
+        context.coordinator.viewportState.activeLintDiagnostics = lintDiagnostics
         applyNonMutatingHighlightsIfNeeded(to: textView, coordinator: context.coordinator, force: true)
         scrollView.documentView = textView
         scrollView.contentView.postsBoundsChangedNotifications = true
+        scrollView.contentView.postsFrameChangedNotifications = true
         context.coordinator.onViewportMetricsChange = hooks.onViewportMetricsChange
         context.coordinator.lineIndexProvider = hooks.lineIndexProvider
         context.coordinator.completionProvider = hooks.completionProvider
         context.coordinator.observeScrollBounds(of: scrollView, textView: textView)
         installGFMValidator(on: textView, coordinator: context.coordinator)
+        context.coordinator.scheduleViewportMetricsEmission(for: scrollView, textView: textView)
         return scrollView
     }
 
@@ -232,6 +241,9 @@ extension TextKit2EditorView {
         }
         let textMutated = syncDocumentTextIfNeeded(to: textView, coordinator: coordinator)
         let selectionChanged = syncSelectionAndFocus(in: textView, coordinator: coordinator)
+        if (stylingChanged || textMutated) && scrollView.contentSize.width > 0 && scrollView.contentSize.height > 0 {
+            textView.textLayoutManager?.textViewportLayoutController.layoutViewport()
+        }
         let highlightsChanged = applyNonMutatingHighlightsIfNeeded(
             to: textView,
             coordinator: coordinator,
@@ -242,7 +254,7 @@ extension TextKit2EditorView {
             SwiftEditNSTextView.markSubviewsAndLayersNeedsDisplay(textView)
         }
         if stylingChanged || textMutated || selectionChanged {
-            coordinator.emitViewportMetrics(for: scrollView, textView: textView)
+            coordinator.scheduleViewportMetricsEmission(for: scrollView, textView: textView)
         }
     }
 }
@@ -271,6 +283,8 @@ extension TextKit2EditorView {
         textView.isWordOccurrenceHighlightEnabled = isWordOccurrenceHighlightEnabled
         textView.externalWordOccurrenceRanges = highlightProjection.wordOccurrenceRanges
         coordinator.wordOccurrenceRanges = textView.effectiveWordOccurrenceRanges
+        coordinator.viewportState.activeHighlightProjection = highlightProjection
+        coordinator.viewportState.activeLintDiagnostics = lintDiagnostics
         coordinator.updateRenderingTableIfNeeded(
             palette: palette,
             fontSizePoints: fontSizePoints,
@@ -370,6 +384,20 @@ extension TextKit2EditorView {
                 table: table
             )
         }
+        TextKit2ViewportHighlightApplier.applyFragmentOverlayHighlights(
+            highlightProjection: coordinator.viewportState.activeHighlightProjection,
+            lintDiagnostics: coordinator.viewportState.activeLintDiagnostics,
+            in: layoutManager,
+            contentManager: contentManager,
+            docRange: contentManager.documentRange,
+            targetRange: fragment.rangeInElement,
+            totalUTF16: max(fragEnd, textView.textStorage?.length ?? fragEnd),
+            visStart: fragStart,
+            visibleStart: fragStart,
+            visibleEnd: fragEnd,
+            table: table,
+            boldFont: coordinator.cachedBoldFont
+        )
         TextKit2ViewportHighlightApplier.applyWordOccurrences(
             coordinator.wordOccurrenceRanges,
             selectedRange: textView.selectedRange(),

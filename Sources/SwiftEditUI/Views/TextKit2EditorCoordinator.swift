@@ -59,10 +59,15 @@ struct EditorCoordinatorSyncState {
 @MainActor
 struct EditorCoordinatorViewportState {
     var wordOccurrenceRanges: [SwiftEditCore.TextRange] = []
+    var activeHighlightProjection = EditorHighlightProjection()
+    var activeLintDiagnostics: [MarkdownLintDiagnostic] = []
     var lastHighlightSnapshot: TextKit2EditorView.Coordinator.HighlightRenderSignature?
     var hadNonMutatingHighlights: Bool = false
     var lastEmittedViewportMetrics: GutterViewportMetrics?
     var scrollBoundsObserver: (any NSObjectProtocol)?
+    var scrollFrameObserver: (any NSObjectProtocol)?
+    var isViewportEmissionScheduled: Bool = false
+    var viewportEmissionGeneration: UInt64 = 0
     var cachedLineIndex: MarkdownLineIndex?
     var cachedIndexDocumentID: DocumentID?
     var cachedIndexRevision: BufferRevision?
@@ -78,10 +83,9 @@ extension TextKit2EditorView {
             let revision: BufferRevision
             let palette: PurpleThemePalette
             let fontSizePoints: Double
-            let visibleStart: Int
-            let visibleEnd: Int
             let highlightProjection: EditorHighlightProjection
             let lintDiagnostics: [MarkdownLintDiagnostic]
+            let wordOccurrenceRanges: [SwiftEditCore.TextRange]
         }
 
         /// Upper bound on gutter rows sampled per pass (`F-017-01`): 512 rows covers a 4K-tall window at 50% zoom.
@@ -159,7 +163,7 @@ extension TextKit2EditorView {
             }
         }
 
-        /// Subscribes to `NSScrollView.contentView` clip bounds changes to keep `LineNumberGutterView` scroll-synchronized (`BUG-012`).
+        /// Subscribes to `NSScrollView.contentView` clip bounds and frame changes, coalescing gutter emissions onto the next run-loop turn so SwiftUI state never mutates inside `NSWindow._layoutViewTree` (`BUG-012`).
         func observeScrollBounds(of scrollView: NSScrollView, textView: NSTextView) {
             detachScrollObserver()
             let clipView = scrollView.contentView
@@ -170,28 +174,47 @@ extension TextKit2EditorView {
             ) { [weak self, weak scrollView, weak textView] _ in
                 MainActor.assumeIsolated {
                     guard let self, let scrollView, let textView else { return }
-                    self.emitViewportMetrics(for: scrollView, textView: textView)
+                    self.scheduleViewportMetricsEmission(for: scrollView, textView: textView)
+                }
+            }
+            viewportState.scrollFrameObserver = NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification,
+                object: clipView,
+                queue: .main
+            ) { [weak self, weak scrollView, weak textView] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let scrollView, let textView else { return }
+                    self.scheduleViewportMetricsEmission(for: scrollView, textView: textView)
                 }
             }
         }
 
         func detachScrollObserver() {
+            viewportState.viewportEmissionGeneration &+= 1
+            viewportState.isViewportEmissionScheduled = false
             if let observer = viewportState.scrollBoundsObserver {
                 NotificationCenter.default.removeObserver(observer)
                 viewportState.scrollBoundsObserver = nil
             }
+            if let frameObserver = viewportState.scrollFrameObserver {
+                NotificationCenter.default.removeObserver(frameObserver)
+                viewportState.scrollFrameObserver = nil
+            }
         }
 
-        func emitViewportMetrics(for scrollView: NSScrollView, textView: NSTextView) {
-            guard let onViewportMetricsChange = callbacks.onViewportMetricsChange else { return }
-            let storageLen = textView.textStorage?.length ?? 0
-            let indexForLookup = (viewportState.cachedLineIndex != nil && viewportState.cachedIndexLength == storageLen)
-                ? viewportState.cachedLineIndex
-                : nil
-            let metrics = Self.captureGutterViewportMetrics(in: scrollView, textView: textView, cachedLineIndex: indexForLookup)
-            guard metrics != viewportState.lastEmittedViewportMetrics else { return }
-            viewportState.lastEmittedViewportMetrics = metrics
-            onViewportMetricsChange(metrics)
+        /// Coalesces viewport metric sampling onto the next `.commonModes` run-loop turn outside AppKit's active `_layoutViewTree` / `NSDisplayCycleFlush` pass.
+        func scheduleViewportMetricsEmission(for scrollView: NSScrollView, textView: NSTextView) {
+            guard callbacks.onViewportMetricsChange != nil, !viewportState.isViewportEmissionScheduled else { return }
+            viewportState.isViewportEmissionScheduled = true
+            let generation = viewportState.viewportEmissionGeneration
+            let mainLoop = CFRunLoopGetMain()
+            CFRunLoopPerformBlock(mainLoop, CFRunLoopMode.commonModes.rawValue) { [weak self, weak scrollView, weak textView] in
+                MainActor.assumeIsolated {
+                    guard let self, let scrollView, let textView else { return }
+                    self.flushScheduledViewportMetrics(for: scrollView, textView: textView, expectedGeneration: generation)
+                }
+            }
+            CFRunLoopWakeUp(mainLoop)
         }
 
         /// Samples visible TextKit 2 layout fragments (`O(log L + viewport)` when cached index is present) so `LineNumberGutterView` aligns with both scroll offset and soft-wrapped paragraphs (`BUG-012`).
@@ -207,13 +230,15 @@ extension TextKit2EditorView {
                 return GutterViewportMetrics(scrollOffsetY: scrollY, visibleLines: [])
             }
             let docStart = contentManager.documentRange.location
-            let startLocation = textLayoutManager.textViewportLayoutController.viewportRange?.location ?? docStart
+            let viewportRange = textLayoutManager.textViewportLayoutController.viewportRange
+            let startLocation = viewportRange?.location ?? docStart
             let originY = textView.textContainerOrigin.y
             let startOffset = max(0, contentManager.offset(from: docStart, to: startLocation))
             let baseLine = resolveGutterBaseLine(startOffset: startOffset, cachedLineIndex: cachedLineIndex, textView: textView)
             let metrics = collectFragmentLineMetrics(
                 textLayoutManager: textLayoutManager,
                 startLocation: startLocation,
+                viewportEndLocation: viewportRange?.endLocation,
                 originY: originY,
                 visibleRect: visibleRect,
                 baseLine: baseLine
@@ -490,6 +515,51 @@ extension TextKit2EditorView.Coordinator {
 }
 
 extension TextKit2EditorView.Coordinator {
+    func flushScheduledViewportMetrics(
+        for scrollView: NSScrollView,
+        textView: NSTextView,
+        expectedGeneration: UInt64
+    ) {
+        guard viewportState.viewportEmissionGeneration == expectedGeneration else { return }
+        viewportState.isViewportEmissionScheduled = false
+        guard let onViewportMetricsChange = callbacks.onViewportMetricsChange else { return }
+        let storageLen = textView.textStorage?.length ?? 0
+        if storageLen > 0,
+           scrollView.contentSize.height > 0,
+           textView.textLayoutManager?.textViewportLayoutController.viewportRange == nil {
+            textView.textLayoutManager?.textViewportLayoutController.layoutViewport()
+        }
+        let indexForLookup = resolveCachedOrSharedGutterLineIndex(for: textView, storageLength: storageLen)
+        var metrics = Self.captureGutterViewportMetrics(in: scrollView, textView: textView, cachedLineIndex: indexForLookup)
+        if metrics.visibleLines.isEmpty, storageLen > 0, scrollView.contentSize.height > 0 {
+            textView.textLayoutManager?.textViewportLayoutController.layoutViewport()
+            metrics = Self.captureGutterViewportMetrics(in: scrollView, textView: textView, cachedLineIndex: indexForLookup)
+        }
+        guard metrics != viewportState.lastEmittedViewportMetrics else { return }
+        viewportState.lastEmittedViewportMetrics = metrics
+        onViewportMetricsChange(metrics)
+    }
+
+    private func resolveCachedOrSharedGutterLineIndex(for textView: NSTextView, storageLength: Int) -> MarkdownLineIndex? {
+        guard storageLength > 0 else { return nil }
+        if let cached = viewportState.cachedLineIndex, viewportState.cachedIndexLength == storageLength {
+            return cached
+        }
+        if let docID = syncState.activeDocumentID,
+           let rev = syncState.activeBufferRevision,
+           !syncState.hasPendingLocalEdit,
+           let shared = callbacks.lineIndexProvider?(docID, rev),
+           shared.units.count == storageLength {
+            return shared
+        }
+        let built = MarkdownLineIndex(text: currentNativeText(of: textView))
+        viewportState.cachedLineIndex = built
+        viewportState.cachedIndexDocumentID = syncState.activeDocumentID
+        viewportState.cachedIndexRevision = syncState.activeBufferRevision
+        viewportState.cachedIndexLength = built.units.count
+        return built
+    }
+
     static func resolveGutterBaseLine(
         startOffset: Int,
         cachedLineIndex: MarkdownLineIndex?,
@@ -507,19 +577,29 @@ extension TextKit2EditorView.Coordinator {
     static func collectFragmentLineMetrics(
         textLayoutManager: NSTextLayoutManager,
         startLocation: any NSTextLocation,
+        viewportEndLocation: (any NSTextLocation)? = nil,
         originY: CGFloat,
         visibleRect: NSRect,
         baseLine: Int
     ) -> [GutterLineMetric] {
         var metrics: [GutterLineMetric] = []
         var currentLine = baseLine
+        var visitedFragments = 0
         textLayoutManager.enumerateTextLayoutFragments(from: startLocation, options: []) { fragment in
+            if let viewportEndLocation,
+               fragment.rangeInElement.location.compare(viewportEndLocation) != .orderedAscending {
+                return false
+            }
             let frame = fragment.layoutFragmentFrame
+            if frame.width <= 0, frame.height <= 0, (visibleRect.minY > 0 || !metrics.isEmpty) {
+                return false
+            }
+            visitedFragments += 1
             if frame.maxY >= visibleRect.minY - 64 {
                 metrics.append(GutterLineMetric(lineNumber: currentLine, minY: originY + frame.minY, height: frame.height))
             }
             currentLine += 1
-            return !(frame.minY > visibleRect.maxY + 64 || metrics.count >= maxGutterLineMetrics)
+            return !(frame.minY > visibleRect.maxY + 64 || metrics.count >= maxGutterLineMetrics || visitedFragments >= maxGutterLineMetrics)
         }
         return metrics
     }

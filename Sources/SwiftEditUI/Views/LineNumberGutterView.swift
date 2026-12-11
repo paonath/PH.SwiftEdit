@@ -230,6 +230,22 @@ public struct GutterViewportMetrics: Equatable, Sendable {
     }
 }
 
+/// Isolated observable viewport metrics holder read exclusively by `LineNumberGutterView` so scroll updates never invalidate `SwiftEditRootView` or re-enter `TextKit2EditorView.updateNSView` (`BUG-012`, `UI-012`).
+@MainActor
+@Observable
+public final class GutterViewportStore {
+    public private(set) var metrics: GutterViewportMetrics?
+
+    public init(metrics: GutterViewportMetrics? = nil) {
+        self.metrics = metrics
+    }
+
+    public func updateIfChanged(_ newMetrics: GutterViewportMetrics?) {
+        guard metrics != newMetrics else { return }
+        metrics = newMetrics
+    }
+}
+
 #if os(macOS)
 /// Gutter lint dot: hovering shows an English popover with the rule code, message and explanation (also a tooltip and
 /// the VoiceOver label). The hover area is larger than the 8 pt dot so it is easy to target.
@@ -260,11 +276,15 @@ struct LintBadge: View {
 
 /// Left 1-based line-number gutter synchronized with TextKit 2 vertical scroll and soft-wrap fragment heights (`BUG-012`, `UI-001`, `UI-002`).
 public struct LineNumberGutterView: View {
+    /// Hard ceiling on fallback rows rendered before the first TextKit 2 viewport layout pass (`CWE-400`, `UI-012`).
+    public static let maxFallbackRenderedLines = 128
+
     public let projection: LineNumberGutterProjection
     public let palette: PurpleThemePalette
     /// Worst lint severity per 1-based line; rendered as an `O(1)` badge dot with tooltip and VoiceOver text.
     public let severityByLine: [Int: MarkdownLintSeverity]
     public var viewportMetrics: GutterViewportMetrics?
+    public var viewportStore: GutterViewportStore?
     /// Zoom- and font-driven width (`ZoomedChromeMetrics.gutterWidth`).
     public var width: CGFloat
     /// English hover text per 1-based line (rule code, message and explanation), shown by the lint badge.
@@ -275,6 +295,7 @@ public struct LineNumberGutterView: View {
         palette: PurpleThemePalette,
         severityByLine: [Int: MarkdownLintSeverity] = [:],
         viewportMetrics: GutterViewportMetrics? = nil,
+        viewportStore: GutterViewportStore? = nil,
         width: CGFloat = 52,
         lintDetailsByLine: [Int: String] = [:]
     ) {
@@ -284,32 +305,44 @@ public struct LineNumberGutterView: View {
         self.palette = palette
         self.severityByLine = severityByLine
         self.viewportMetrics = viewportMetrics
+        self.viewportStore = viewportStore
+    }
+
+    /// Bounded 1-based fallback line window (`<= 128` rows) centered near `activeLine` when TextKit 2 viewport metrics are not yet available.
+    public static func fallbackLineRange(lineCount: Int, activeLine: Int) -> ClosedRange<Int> {
+        let total = max(1, lineCount)
+        let cap = max(1, maxFallbackRenderedLines)
+        guard total > cap else { return 1...total }
+        let clampedActive = min(max(1, activeLine), total)
+        let lower = max(1, min(clampedActive - (cap / 2), total - cap + 1))
+        let upper = min(total, lower + cap - 1)
+        return lower...upper
     }
 
     public var body: some View {
+        let resolvedMetrics = viewportStore?.metrics ?? viewportMetrics
         Group {
-            if let viewportMetrics, !viewportMetrics.visibleLines.isEmpty {
+            if let resolvedMetrics, !resolvedMetrics.visibleLines.isEmpty {
                 GeometryReader { _ in
                     ZStack(alignment: .topTrailing) {
-                        ForEach(viewportMetrics.visibleLines, id: \.lineNumber) { metric in
+                        ForEach(resolvedMetrics.visibleLines, id: \.lineNumber) { metric in
                             lineRow(lineNumber: metric.lineNumber)
-                                .offset(y: metric.minY - viewportMetrics.scrollOffsetY)
+                                .offset(y: metric.minY - resolvedMetrics.scrollOffsetY)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 }
-                .clipped()
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
-                    LazyVStack(alignment: .trailing, spacing: 2) {
-                        ForEach(1...projection.lineCount, id: \.self) { lineNumber in
-                            lineRow(lineNumber: lineNumber)
-                        }
+                VStack(alignment: .trailing, spacing: 2) {
+                    ForEach(Self.fallbackLineRange(lineCount: projection.lineCount, activeLine: projection.activeLine), id: \.self) { lineNumber in
+                        lineRow(lineNumber: lineNumber)
                     }
-                    .padding(.vertical, 16)
                 }
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             }
         }
+        .clipped()
         .frame(width: width)
         .background(palette.gutterSurface.swiftUIColor)
         .accessibilityElement(children: .contain)

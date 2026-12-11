@@ -42,7 +42,7 @@ public struct SwiftEditRootView: View {
     @State var isExternalDropTargeted = false
     @State var dragStartSidebarRatio: Double?
     @State var presentedDirtyAlertTabID: DocumentID?
-    @State var gutterViewportMetrics: GutterViewportMetrics?
+    @State var gutterViewportStore = GutterViewportStore()
     @State var keyDownMonitor: Any?
 
     public init() {}
@@ -471,11 +471,15 @@ private struct HostingWindowFinder: NSViewRepresentable {
 
     final class ProbeNSView: NSView {
         var onResolveWindow: ((NSWindow?) -> Void)?
+        weak var lastReportedWindow: NSWindow?
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             let callback = onResolveWindow
             super.viewWillMove(toWindow: newWindow)
-            callback?(newWindow)
+            if lastReportedWindow !== newWindow {
+                lastReportedWindow = newWindow
+                callback?(newWindow)
+            }
         }
     }
 
@@ -487,7 +491,8 @@ private struct HostingWindowFinder: NSViewRepresentable {
 
     func updateNSView(_ nsView: ProbeNSView, context: Context) {
         nsView.onResolveWindow = onResolveWindow
-        if let win = nsView.window {
+        if let win = nsView.window, nsView.lastReportedWindow !== win {
+            nsView.lastReportedWindow = win
             onResolveWindow(win)
         }
     }

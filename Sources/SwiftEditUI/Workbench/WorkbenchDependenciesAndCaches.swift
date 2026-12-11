@@ -132,6 +132,20 @@ struct WorkbenchRuntimeHooks {
 }
 #endif
 
+/// Per-revision status-bar counters, Markdown word count, and confined Git branch cache (`REQ-012`, `PERF-012`).
+struct WorkbenchStatusBarCaches {
+    var metrics: (id: DocumentID, revision: BufferRevision, caret: Int, value: StatusBarMetricsProjection)?
+    var markdownWordCount: (id: DocumentID, revision: BufferRevision, count: Int)?
+    var enrichedMetrics: (
+        id: DocumentID,
+        revision: BufferRevision,
+        selection: SwiftEditCore.TextRange,
+        isMarkdown: Bool,
+        value: EnrichedStatusBarMetrics
+    )?
+    var gitBranch: (startURL: URL, scopeURL: URL, branch: String?)?
+}
+
 /// Groups non-observed per-revision caches and background task handles owned by `SwiftEditWorkbenchModel` (`UI-005`, `UI-012`).
 @MainActor
 struct WorkbenchRenderCaches {
@@ -148,7 +162,7 @@ struct WorkbenchRenderCaches {
     var cachedParentNavigation: (folder: URL?, scope: URL?, canNavigate: Bool)?
     let textIndexCache = DocumentTextIndexCache()
     var cachedGutterProjection: (id: DocumentID, revision: BufferRevision, caret: Int, fontSize: Double, value: LineNumberGutterProjection)?
-    var cachedStatusBarMetrics: (id: DocumentID, revision: BufferRevision, caret: Int, value: StatusBarMetricsProjection)?
+    var statusBar = WorkbenchStatusBarCaches()
     var cachedPreviewSourceLine: (id: DocumentID, revision: BufferRevision, caret: Int, value: Int)?
     var cachedVisibleLint: (generation: UInt64, caretLine: Int, visible: [MarkdownLintDiagnostic], severityByLine: [Int: MarkdownLintSeverity])?
     var cachedLintDetails: (generation: UInt64, caretLine: Int, details: [Int: String])?

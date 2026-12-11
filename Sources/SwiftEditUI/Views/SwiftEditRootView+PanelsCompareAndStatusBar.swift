@@ -46,11 +46,12 @@ extension SwiftEditRootView {
                             projection: model.activeLineNumberGutter,
                             palette: model.palette,
                             severityByLine: model.gutterSeverityByLine,
-                            viewportMetrics: gutterViewportMetrics,
+                            viewportStore: gutterViewportStore,
                             width: model.gutterWidth,
                             lintDetailsByLine: model.gutterLintDetailsByLine
                         )
                     }
+                    let viewportStore = gutterViewportStore
                     TextKit2EditorView(
                         documentID: session.id,
                         bufferRevision: session.revision,
@@ -72,7 +73,7 @@ extension SwiftEditRootView {
                         lintDiagnostics: model.visibleLintDiagnostics,
                         undoRegistry: model.undoRegistry,
                         editorFocusRequestToken: model.editorFocusRequestToken,
-                        onViewportMetricsChange: { gutterViewportMetrics = $0 },
+                        onViewportMetricsChange: { viewportStore.updateIfChanged($0) },
                         onEscape: { model.handleEscape() },
                         onSendSelectionToTerminal: { range, text in
                             model.requestSendSelectionToTerminal(selection: range, sourceText: text)

@@ -382,7 +382,7 @@ extension SwiftEditWorkbenchModel {
         guard let session = activeDocumentSession else {
             return StatusBarMetricsProjection.evaluate(snapshot: DocumentSession(text: "").snapshot, caretLocation: caret)
         }
-        if let cached = caches.cachedStatusBarMetrics,
+        if let cached = caches.statusBar.metrics,
            cached.id == session.id,
            cached.revision == session.revision,
            cached.caret == caret {
@@ -394,7 +394,7 @@ extension SwiftEditWorkbenchModel {
             index: caches.textIndexCache.index(for: snapshot),
             caretLocation: caret
         )
-        caches.cachedStatusBarMetrics = (session.id, session.revision, caret, value)
+        caches.statusBar.metrics = (session.id, session.revision, caret, value)
         return value
     }
 

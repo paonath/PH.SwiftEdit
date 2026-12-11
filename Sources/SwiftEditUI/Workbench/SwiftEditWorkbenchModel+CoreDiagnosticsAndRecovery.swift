@@ -409,6 +409,7 @@ extension SwiftEditWorkbenchModel {
     /// Refreshes shallow workspace entries using `.skipAndReport` so one external symlink never hides valid siblings while folder-root escape remains fail-closed (`BUG-017`, `SEC-003`).
     public func refreshFolderEntries() {
         caches.cachedParentNavigation = nil
+        caches.statusBar.gitBranch = nil
         guard let folderURL = selectedFolderURL else { return }
         let scope = grantedScopeRootURL ?? folderURL
         do {

@@ -90,6 +90,8 @@ public enum GitHeadBranchReader {
 
 /// Pure `SwiftEditCore` selection character/line and Markdown word-count metrics (`REQ-012`).
 public struct EnrichedStatusBarMetrics: Equatable, Sendable {
+    private static let alphanumericScalars = CharacterSet.alphanumerics
+
     public let selectedCharacterCount: Int
     public let selectedLineCount: Int
     public let markdownWordCount: Int?
@@ -103,26 +105,36 @@ public struct EnrichedStatusBarMetrics: Equatable, Sendable {
     public static func evaluate(
         snapshot: DocumentSnapshot,
         selection: TextRange,
-        isMarkdown: Bool
+        isMarkdown: Bool,
+        cachedWordCount: Int? = nil
     ) -> EnrichedStatusBarMetrics {
-        var selChars = 0
-        var selLines = 0
-        let nsText = snapshot.text as NSString
-        let totalUTF16 = nsText.length
-        if selection.length > 0, selection.location >= 0, selection.location < totalUTF16 {
-            let clampedLen = min(selection.length, totalUTF16 - selection.location)
-            let slice = nsText.substring(with: NSRange(location: selection.location, length: clampedLen))
-            selChars = slice.unicodeScalars.count
-            selLines = countOccupiedLines(in: slice)
-        }
-        let wordCount: Int? = (isMarkdown && !snapshot.isBinaryReadOnly && !snapshot.isDegradedPlainText)
-            ? countWords(in: snapshot.text)
-            : nil
+        let selectionMetrics = evaluateSelectionMetrics(in: snapshot.text, selection: selection)
+        let eligibleForWords = isMarkdown && !snapshot.isBinaryReadOnly && !snapshot.isDegradedPlainText
+        let wordCount: Int? = eligibleForWords ? (cachedWordCount ?? countMarkdownWords(in: snapshot.text)) : nil
         return EnrichedStatusBarMetrics(
-            selectedCharacterCount: selChars,
-            selectedLineCount: selLines,
+            selectedCharacterCount: selectionMetrics.characters,
+            selectedLineCount: selectionMetrics.lines,
             markdownWordCount: wordCount
         )
+    }
+
+    /// Allocation-free UTF-8 / hoisted-`CharacterSet` Markdown word counter (`PERF-012`).
+    public static func countMarkdownWords(in text: String) -> Int {
+        if let asciiFast = text.utf8.withContiguousStorageIfAvailable({ countWordsASCIIIfPossible($0) }),
+           let count = asciiFast {
+            return count
+        }
+        return countWordsUnicodeFallback(in: text)
+    }
+
+    private static func evaluateSelectionMetrics(in text: String, selection: TextRange) -> (characters: Int, lines: Int) {
+        guard selection.length > 0, selection.location >= 0 else { return (0, 0) }
+        let nsText = text as NSString
+        let totalUTF16 = nsText.length
+        guard selection.location < totalUTF16 else { return (0, 0) }
+        let clampedLen = min(selection.length, totalUTF16 - selection.location)
+        let slice = nsText.substring(with: NSRange(location: selection.location, length: clampedLen))
+        return (slice.unicodeScalars.count, countOccupiedLines(in: slice))
     }
 
     private static func countOccupiedLines(in slice: String) -> Int {
@@ -143,11 +155,37 @@ public struct EnrichedStatusBarMetrics: Equatable, Sendable {
         return lines
     }
 
-    private static func countWords(in text: String) -> Int {
+    private static func countWordsASCIIIfPossible(_ buf: UnsafeBufferPointer<UInt8>) -> Int? {
+        var count = 0
+        var inWord = false
+        for byte in buf {
+            if byte >= 0x80 { return nil }
+            if isASCIIWordByte(byte) {
+                if !inWord { count += 1; inWord = true }
+            } else {
+                inWord = false
+            }
+        }
+        return count
+    }
+
+    @inline(__always)
+    private static func isASCIIWordByte(_ b: UInt8) -> Bool {
+        (b >= 0x30 && b <= 0x39)
+            || (b >= 0x41 && b <= 0x5A)
+            || (b >= 0x61 && b <= 0x7A)
+            || b == 0x27
+            || b == 0x2D
+    }
+
+    private static func countWordsUnicodeFallback(in text: String) -> Int {
         var count = 0
         var inWord = false
         for scalar in text.unicodeScalars {
-            let isWordChar = CharacterSet.alphanumerics.contains(scalar) || scalar.value == 0x27 || scalar.value == 0x2D
+            let v = scalar.value
+            let isWordChar = v < 0x80
+                ? isASCIIWordByte(UInt8(v))
+                : alphanumericScalars.contains(scalar)
             if isWordChar {
                 if !inWord { count += 1; inWord = true }
             } else {
