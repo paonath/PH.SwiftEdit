@@ -108,13 +108,13 @@ extension SwiftEditWorkbenchModel {
             return requestSendSelectionToTerminal(selection: menu.selection)
         }
         defer { requestEditorFocus() }
-        if let handled = performWorkbenchContextualAction(action.kind) {
+        if let handled = performWorkbenchContextualAction(action.kind, selection: menu.selection) {
             return handled
         }
         return applyContextualEdit(kind: action.kind, selection: menu.selection)
     }
 
-    private func performWorkbenchContextualAction(_ kind: ElementContextualActionKind) -> Bool? {
+    private func performWorkbenchContextualAction(_ kind: ElementContextualActionKind, selection: SwiftEditCore.TextRange) -> Bool? {
         switch kind {
         case .duplicateDocument:
             return duplicateActiveDocument()
@@ -122,6 +122,13 @@ extension SwiftEditWorkbenchModel {
             return revealActiveDocumentInFolderNavigator()
         case .startDictationHere:
             return startDictationHere()
+        case .saveAsSnippet:
+            return presentSaveAsSnippet()
+        case .openSnippetManager:
+            presentSnippetManager()
+            return true
+        case .insertSnippet(let snippetName):
+            return insertSnippetHere(named: snippetName, at: selection)
         default:
             return nil
         }

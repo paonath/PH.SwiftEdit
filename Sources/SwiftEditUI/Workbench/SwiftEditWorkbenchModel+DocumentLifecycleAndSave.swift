@@ -286,6 +286,9 @@ extension SwiftEditWorkbenchModel {
             persistRecoveryState()
             refreshDiagnosticsForActiveDocument()
             refreshFolderEntries()
+            if snippetController.store.containsSnippetURL(standardizedTarget) {
+                snippetController.refreshCache()
+            }
         } catch {
             statusBannerMessage = "Save failed: \(error)"
         }

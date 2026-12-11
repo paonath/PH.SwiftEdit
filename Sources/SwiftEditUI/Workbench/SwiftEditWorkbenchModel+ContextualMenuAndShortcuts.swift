@@ -113,10 +113,13 @@ extension SwiftEditWorkbenchModel {
         guard canPresentElementContextualMenu else { return false }
         headerSubmenu.escapePressed()
         navigatorState = nil
+        let canSnippets = canManageOrInsertSnippets
         let groups = ElementContextualActionCatalog.groups(
             hasSelection: currentSelection.length > 0,
             canRevealInFolderNavigator: canRevealActiveDocumentInFolderNavigator,
-            canStartDictation: canStartDictationHere
+            canStartDictation: canStartDictationHere,
+            canManageSnippets: canSnippets,
+            cachedSnippets: canSnippets ? cachedSnippets : []
         )
         elementContextualMenu = ElementContextualMenuState(
             selection: currentSelection,

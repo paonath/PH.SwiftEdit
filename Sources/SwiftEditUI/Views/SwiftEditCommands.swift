@@ -161,6 +161,11 @@ extension SwiftEditCommands {
         Button("Revert to Saved") { model?.revertActiveDocumentToSaved() }
             .disabled(model?.activeDocumentSession?.fileURL == nil || model?.activeDocumentSession?.isDirty != true)
         Divider()
+        Button("Save as Snippet…") { _ = model?.presentSaveAsSnippet() }
+            .disabled(model?.canManageOrInsertSnippets != true)
+        Button("Snippet Manager…") { model?.presentSnippetManager() }
+            .disabled(model == nil)
+        Divider()
         Button("Close Document") { model?.requestCloseActiveTab() }
             .keyboardShortcut("w", modifiers: [.command, .shift])
             .disabled(model == nil)

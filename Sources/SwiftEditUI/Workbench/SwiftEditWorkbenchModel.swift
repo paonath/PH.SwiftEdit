@@ -14,6 +14,7 @@ struct WorkbenchDomainControllers {
     let terminalSession = WorkbenchTerminalSessionController()
     let sidebarFile: WorkbenchSidebarFileController
     let update: WorkbenchUpdateController
+    let snippet: WorkbenchSnippetController
     let typography = AppTypography()
     let diffCoordinator = DiffPaneCoordinator()
     let undoRegistry = PerTabUndoManagerRegistry()
@@ -59,6 +60,7 @@ public final class SwiftEditWorkbenchModel {
         preferencesStore: (any PreferencesProviding)? = nil,
         recentFilesStore: (any PreferencesProviding)? = nil,
         recoveryDirectoryURL: URL? = nil,
+        snippetsDirectoryURL: URL? = nil,
         fileSystem: any FileSystemProviding = LocalFileSystemAdapter(),
         bookmarkCoder: any SecurityScopedBookmarkCoding = SystemSecurityScopedBookmarkCoder(),
         desktopWorkspace: any DesktopWorkspaceIntegrating = MacOSWorkspaceAdapter(),
@@ -127,10 +129,16 @@ public final class SwiftEditWorkbenchModel {
                 return MacOSDictationDispatcher.startDictation(in: textView)
             }
         )
+        let resolvedSnippetsURL = snippetsDirectoryURL
+            ?? recoveryDirectoryURL?.appendingPathComponent("snippets", isDirectory: true)
+            ?? SnippetLibraryStore.defaultSnippetsDirectoryURL()
         self.deps = builtDeps
         self.domainControllers = WorkbenchDomainControllers(
             sidebarFile: WorkbenchSidebarFileController(fileSystem: fileSystem),
-            update: WorkbenchUpdateController(updateChecker: GitHubReleaseUpdateChecker(fetcher: updateFetcher))
+            update: WorkbenchUpdateController(updateChecker: GitHubReleaseUpdateChecker(fetcher: updateFetcher)),
+            snippet: WorkbenchSnippetController(
+                store: SnippetLibraryStore(snippetsDirectoryURL: resolvedSnippetsURL, fileSystem: fileSystem, navigator: nav)
+            )
         )
 
         let prefs = builtDeps.preferencesStore.load()

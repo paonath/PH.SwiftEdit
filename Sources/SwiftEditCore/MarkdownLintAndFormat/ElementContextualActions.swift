@@ -13,6 +13,12 @@ public enum ElementContextualActionKind: Hashable, Sendable {
     case revealInFolderNavigator
     /// Workbench action (not a text edit): focus the active writable editor and dispatch native macOS Dictation (`startDictation:`) (`REQ-031-02`).
     case startDictationHere
+    /// Workbench action (not a text edit): open the two-step Save as Snippet wizard for the active writable document (`REQ-004`).
+    case saveAsSnippet
+    /// Workbench action (not a text edit): open the Snippet Manager sheet (`REQ-005`).
+    case openSnippetManager
+    /// Workbench action: read the named snippet from `~/.SwiftEdit/snippets` and insert its rendered body at the cursor (`REQ-006`).
+    case insertSnippet(name: String)
 }
 
 /// Sanitized selection payload ready to be written into an embedded PTY without automatic execution (`CWE-78`, `CWE-150`, `CWE-400`).
@@ -231,6 +237,37 @@ public enum ElementContextualActionCatalog {
         kind: .startDictationHere
     )
 
+    /// Action descriptor for opening the two-step Save as Snippet wizard (`REQ-004`).
+    public static let saveAsSnippetAction = ElementContextualAction(
+        id: "document.saveAsSnippet",
+        title: "Save as Snippet…",
+        preview: "template",
+        iconName: "saveAs",
+        kind: .saveAsSnippet
+    )
+
+    /// Action descriptor for opening the Snippet Manager (`REQ-005`).
+    public static let openSnippetManagerAction = ElementContextualAction(
+        id: "document.openSnippetManager",
+        title: "Snippet Manager…",
+        preview: "edit/delete",
+        iconName: "braces",
+        kind: .openSnippetManager
+    )
+
+    /// Builds contextual insertion action descriptors from the lightweight `(name, description)` snippet cache (`REQ-006`).
+    public static func snippetActions(from cachedSnippets: [SnippetCacheEntry]) -> [ElementContextualAction] {
+        cachedSnippets.map { entry in
+            ElementContextualAction(
+                id: "snippet.insert.\(entry.name)",
+                title: entry.name,
+                preview: entry.description,
+                iconName: "braces",
+                kind: .insertSnippet(name: entry.name)
+            )
+        }
+    }
+
     public static let documentGroup = ElementContextualActionGroup(
         id: "document",
         title: "Document",
@@ -250,7 +287,9 @@ public enum ElementContextualActionCatalog {
     public static func groups(
         hasSelection: Bool,
         canRevealInFolderNavigator: Bool = false,
-        canStartDictation: Bool = false
+        canStartDictation: Bool = false,
+        canManageSnippets: Bool = false,
+        cachedSnippets: [SnippetCacheEntry] = []
     ) -> [ElementContextualActionGroup] {
         var resolved: [ElementContextualActionGroup] = []
         for group in groups where hasSelection || !group.requiresSelection {
@@ -261,6 +300,10 @@ public enum ElementContextualActionCatalog {
                 }
                 if canStartDictation {
                     docActions.append(startDictationHereAction)
+                }
+                if canManageSnippets {
+                    docActions.append(saveAsSnippetAction)
+                    docActions.append(openSnippetManagerAction)
                 }
                 resolved.append(
                     ElementContextualActionGroup(
@@ -274,6 +317,17 @@ public enum ElementContextualActionCatalog {
             } else {
                 resolved.append(group)
             }
+        }
+        if !cachedSnippets.isEmpty {
+            resolved.append(
+                ElementContextualActionGroup(
+                    id: "snippets",
+                    title: "Insert Snippet Here",
+                    iconName: "braces",
+                    actions: snippetActions(from: cachedSnippets),
+                    requiresSelection: false
+                )
+            )
         }
         return resolved
     }
@@ -291,7 +345,8 @@ public enum ElementContextualActionCatalog {
         switch kind {
         case .surround(let style):
             return surround(style, in: snapshot.text, range: scalarStart..<scalarEnd, selection: selection)
-        case .sendToTerminal, .duplicateDocument, .revealInFolderNavigator, .startDictationHere:
+        case .sendToTerminal, .duplicateDocument, .revealInFolderNavigator, .startDictationHere,
+             .saveAsSnippet, .openSnippetManager, .insertSnippet:
             return nil
         }
     }

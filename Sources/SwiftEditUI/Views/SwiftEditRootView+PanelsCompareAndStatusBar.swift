@@ -83,6 +83,7 @@ extension SwiftEditRootView {
                         onStartDictationHere: model.canStartDictationHere ? {
                             _ = model.startDictationHere()
                         } : nil,
+                        snippetMenuContext: model.activeEditorSnippetMenuContext,
                         typography: model.typography,
                         typographyGeneration: model.typographyGeneration,
                         lineIndexProvider: { model.lineIndex(for: $0, revision: $1) },

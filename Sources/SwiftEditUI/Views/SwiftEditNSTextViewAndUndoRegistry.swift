@@ -51,6 +51,7 @@ private struct TextViewScanTrackingState {
     var lastScannedMutationToken: UInt64 = 0
     var textMutationToken: UInt64 = 1
     var selectionBeforeClick = NSRange(location: 0, length: 0)
+    var snippetMenuContext: TextViewSnippetMenuContext?
 }
 
 /// Custom TextKit 2 `NSTextView` painting a full-width subtle current-line background highlight and synchronous secondary word-occurrence highlights (`UI-002`, `UI-012`).
@@ -114,6 +115,9 @@ final class SwiftEditNSTextView: NSTextView {
             )
             item.target = self
             customItems.append(item)
+        }
+        if isEditable, let snippetCtx = snippetMenuContext {
+            customItems.append(buildInsertSnippetSubmenuItem(context: snippetCtx, selection: selectionBeforeMenu))
         }
         if !customItems.isEmpty {
             baseMenu.insertItem(NSMenuItem.separator(), at: 0)
@@ -205,6 +209,83 @@ extension SwiftEditNSTextView {
     @objc fileprivate func handleStartDictationHereMenuAction(_ sender: Any?) {
         guard isEditable else { return }
         onStartDictationHere?()
+    }
+}
+
+extension SwiftEditNSTextView {
+    /// Context-menu hook providing cached snippets and callbacks for "Insert Snippet Here" (`REQ-006`).
+    var snippetMenuContext: TextViewSnippetMenuContext? {
+        get { scanState.snippetMenuContext }
+        set { scanState.snippetMenuContext = newValue }
+    }
+
+    private struct SnippetMenuSelectionPayload {
+        let name: String
+        let range: SwiftEditCore.TextRange
+    }
+
+    fileprivate func buildInsertSnippetSubmenuItem(context: TextViewSnippetMenuContext, selection: NSRange) -> NSMenuItem {
+        let capturedRange = SwiftEditCore.TextRange(location: max(0, selection.location), length: max(0, selection.length))
+        let rootItem = NSMenuItem(title: "Insert Snippet Here", action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: "Insert Snippet Here")
+        if context.cachedSnippets.isEmpty {
+            let emptyItem = NSMenuItem(title: "No Snippets Saved", action: nil, keyEquivalent: "")
+            emptyItem.isEnabled = false
+            submenu.addItem(emptyItem)
+        } else {
+            for entry in context.cachedSnippets {
+                let item = NSMenuItem(
+                    title: entry.name,
+                    action: #selector(handleInsertSnippetMenuAction(_:)),
+                    keyEquivalent: ""
+                )
+                item.target = self
+                item.representedObject = SnippetMenuSelectionPayload(name: entry.name, range: capturedRange)
+                if !entry.description.isEmpty {
+                    item.toolTip = entry.description
+                }
+                submenu.addItem(item)
+            }
+        }
+        submenu.addItem(NSMenuItem.separator())
+        let saveItem = NSMenuItem(
+            title: "Save as Snippet…",
+            action: #selector(handleSaveAsSnippetMenuAction(_:)),
+            keyEquivalent: ""
+        )
+        saveItem.target = self
+        submenu.addItem(saveItem)
+        let managerItem = NSMenuItem(
+            title: "Snippet Manager…",
+            action: #selector(handleOpenSnippetManagerMenuAction(_:)),
+            keyEquivalent: ""
+        )
+        managerItem.target = self
+        submenu.addItem(managerItem)
+        rootItem.submenu = submenu
+        return rootItem
+    }
+
+    @objc fileprivate func handleInsertSnippetMenuAction(_ sender: Any?) {
+        guard isEditable,
+              let payload = (sender as? NSMenuItem)?.representedObject as? SnippetMenuSelectionPayload else {
+            return
+        }
+        let targetNSRange = NSRange(location: payload.range.location, length: payload.range.length)
+        if NSMaxRange(targetNSRange) <= (textStorage?.length ?? 0), selectedRange() != targetNSRange {
+            setSelectedRange(targetNSRange)
+        }
+        snippetMenuContext?.onInsertSnippet(payload.name, payload.range)
+    }
+
+    @objc fileprivate func handleSaveAsSnippetMenuAction(_ sender: Any?) {
+        guard isEditable else { return }
+        snippetMenuContext?.onSaveAsSnippet()
+    }
+
+    @objc fileprivate func handleOpenSnippetManagerMenuAction(_ sender: Any?) {
+        guard isEditable else { return }
+        snippetMenuContext?.onOpenSnippetManager()
     }
 
     func notifyProgrammaticTextOrStyleMutation() {
