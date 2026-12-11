@@ -86,6 +86,8 @@ private extension SnippetVariableAuthoringCodec {
     struct ScannedVariablesBlock {
         var variablesKeyLine: Int?
         var variablesKeyHasInlineValue: Bool = false
+        var variablesInlineValue = ""
+        var variablesKeyComment: String?
         var lastInsertionLine: Int?
         var declared: [DeclaredVariableLine] = []
     }
@@ -152,7 +154,9 @@ private extension SnippetVariableAuthoringCodec {
     ) throws -> (frontmatterLF: String, declaredVariables: [SnippetVariableDefinition]) {
         var lines = located.lines
         let scanned = scanVariablesSection(in: lines, closingLine: located.closingLine)
-        let baseEntry = "  - \(variable.name): \(variable.type.rawValue)"
+        // New and rewritten entries keep the indentation of the existing sequence so the YAML stays valid.
+        let indent = scanned.declared.last.map { String(lines[$0.lineIndex].prefix { $0 == " " || $0 == "\t" }) } ?? "  "
+        let baseEntry = "\(indent)- \(variable.name): \(variable.type.rawValue)"
 
         if let matchIdx = scanned.declared.firstIndex(where: { $0.definition.name == variable.name }) {
             let existing = scanned.declared[matchIdx]
@@ -172,7 +176,12 @@ private extension SnippetVariableAuthoringCodec {
 
         if let vLine = scanned.variablesKeyLine {
             if scanned.variablesKeyHasInlineValue {
-                lines.replaceSubrange(vLine...vLine, with: ["variables:", baseEntry])
+                // Only an empty value can be turned into a block list without losing what the user wrote.
+                guard ["[]", "~", "null"].contains(scanned.variablesInlineValue) else {
+                    throw DomainError.invalidItemName("variables: inline value")
+                }
+                let comment = scanned.variablesKeyComment.map { " \($0)" } ?? ""
+                lines.replaceSubrange(vLine...vLine, with: ["variables:" + comment, baseEntry])
             } else {
                 let insertAt = (scanned.lastInsertionLine ?? vLine) + 1
                 lines.insert(baseEntry, at: insertAt)
@@ -196,13 +205,18 @@ private extension SnippetVariableAuthoringCodec {
             let nonCommentTokens = allTokens.filter { $0.kind != .comment }
             guard !nonCommentTokens.isEmpty else { continue }
 
-            if !YAMLLineTokenizer.isBlank(firstUnit) {
+            // YAML allows a block sequence at the same column as its key (`variables:\n- a: text`).
+            let isColumnZeroItem = inVariablesBlock && nonCommentTokens[0].kind == .listDash
+            if !YAMLLineTokenizer.isBlank(firstUnit) && !isColumnZeroItem {
                 inVariablesBlock = consumeTopLevelVariablesLine(
                     slice: slice,
                     tokens: nonCommentTokens,
                     lineIdx: lineIdx,
                     state: &state
                 )
+                if state.variablesKeyLine == lineIdx {
+                    state.variablesKeyComment = extractCommentSlice(from: slice, allTokens: allTokens)
+                }
                 continue
             }
             if inVariablesBlock {
@@ -241,6 +255,7 @@ private extension SnippetVariableAuthoringCodec {
         let valueTokens = Array(tokens.drop { $0.kind != .colon }.dropFirst())
         state.variablesKeyLine = lineIdx
         state.variablesKeyHasInlineValue = !valueTokens.isEmpty
+        state.variablesInlineValue = valueTokens.map { FrontmatterPropertyParser.text(slice, $0.range) }.joined()
         if valueTokens.isEmpty {
             state.lastInsertionLine = lineIdx
             return true

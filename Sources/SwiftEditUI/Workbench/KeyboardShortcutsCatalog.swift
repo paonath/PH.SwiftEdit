@@ -4,6 +4,7 @@ import SwiftEditCore
 /// Action a CheatSheet row performs when clicked (`REQ-021-04`, `AR-006`); `nil` rows (Tab completion, sidebar gestures) are documentation only.
 public enum CheatSheetCommand: String, CaseIterable, Sendable {
     case newDocument, openFile, openFolder, openAllFiles, save, saveAs, closeDocument, quit
+    case newSnippet, saveAsSnippet, openSnippetManager, insertSnippetVariable
     case undo, redo, cut, copy, paste, selectAll, duplicate, contextualActions
     case formatDocument, formatSection, bold, italic, inlineCode, insertLink, toggleTask
     case find, findAndReplace, goToLine, lineStart, lineEnd
@@ -76,6 +77,8 @@ public enum KeyboardShortcutsCheatSheetCatalog {
         "New Document": .newDocument, "Open File": .openFile, "Open Folder": .openFolder,
         "Open All Files in Folder": .openAllFiles, "Save": .save, "Save As": .saveAs,
         "Close Document": .closeDocument, "Quit SwiftEdit": .quit,
+        "New Snippet": .newSnippet, "Save as Snippet": .saveAsSnippet,
+        "Snippet Manager": .openSnippetManager, "Insert Variable Here": .insertSnippetVariable,
         "Undo": .undo, "Redo": .redo, "Cut": .cut, "Copy": .copy, "Paste": .paste, "Select All": .selectAll,
         "Duplicate Line or Selection": .duplicate, "Contextual Actions": .contextualActions,
         "Format Markdown Document": .formatDocument, "Format Markdown Section": .formatSection,
@@ -107,6 +110,9 @@ public enum KeyboardShortcutsCheatSheetCatalog {
             KeyboardShortcutDescriptor(title: "Open All Files in Folder", shortcut: "Cmd+Shift+Option+O", summary: "Open shallow non-binary text files in a folder (confirms > 50)"),
             KeyboardShortcutDescriptor(title: "Save", shortcut: "Cmd+S", summary: "Atomically save preserving UTF-8 and LF/CRLF/CR"),
             KeyboardShortcutDescriptor(title: "Save As", shortcut: "Cmd+Shift+S", summary: "Save the active document to a new path"),
+            KeyboardShortcutDescriptor(title: "New Snippet", shortcut: "File / Cmd+Return", summary: "Create a named Markdown snippet in ~/.SwiftEdit/snippets and open it in the editor"),
+            KeyboardShortcutDescriptor(title: "Save as Snippet", shortcut: "File / Right-Click", summary: "Save the active document as a reusable snippet with YAML frontmatter variables"),
+            KeyboardShortcutDescriptor(title: "Snippet Manager", shortcut: "File / Right-Click", summary: "Browse, search frontmatter, preview, edit, or Trash saved snippets"),
             KeyboardShortcutDescriptor(title: "Close Document", shortcut: "Shift+Cmd+W", summary: "Close the active tab (prompts if unsaved)"),
             KeyboardShortcutDescriptor(title: "Quit SwiftEdit", shortcut: "Cmd+Q", summary: "Quit application (prompts if any tab has unsaved edits)"),
         ]),
@@ -119,7 +125,9 @@ public enum KeyboardShortcutsCheatSheetCatalog {
             KeyboardShortcutDescriptor(title: "Select All", shortcut: "Cmd+A", summary: "Select all text in the active buffer"),
             KeyboardShortcutDescriptor(title: "Duplicate Line or Selection", shortcut: "Cmd+D", summary: "Duplicate current line or selected range"),
             KeyboardShortcutDescriptor(title: "Accept Word Completion", shortcut: "Tab", summary: "Accept the grey inline suggestion built from words already in the document (Esc dismisses)"),
-            KeyboardShortcutDescriptor(title: "Contextual Actions", shortcut: "Cmd+Return", summary: "Open the action palette: Surround With (selection) and Duplicate Document (always)"),
+            KeyboardShortcutDescriptor(title: "Contextual Actions", shortcut: "Cmd+Return", summary: "Open the action palette: Surround With, Send to Terminal, Reveal, Dictation, Duplicate, and Snippets"),
+            KeyboardShortcutDescriptor(title: "Insert Snippet Here", shortcut: "Cmd+Return / Right-Click", summary: "Insert a saved snippet from ~/.SwiftEdit/snippets at the caret, prompting for typed variables if declared"),
+            KeyboardShortcutDescriptor(title: "Insert Variable Here", shortcut: "File / Cmd+Return / Right-Click", summary: "Register a typed variable in frontmatter and insert {{name}} at the caret (inside ~/.SwiftEdit/snippets/*.md)"),
             KeyboardShortcutDescriptor(title: "Format Markdown Document", shortcut: "Cmd+Shift+F", summary: "Format Markdown document via swift-markdown AST"),
             KeyboardShortcutDescriptor(title: "Format Markdown Section", shortcut: "Cmd+Option+Shift+F", summary: "Format only the selected Markdown lines"),
             KeyboardShortcutDescriptor(title: "Bold", shortcut: "Shift+Cmd+B", summary: "Toggle bold Markdown emphasis"),

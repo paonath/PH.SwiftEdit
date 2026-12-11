@@ -50,6 +50,9 @@ SwiftEdit provides two interactive ways to browse and execute shortcuts:
 | Reopen Closed Tab | `Shift+Cmd+T` | Reopen the most recently closed file-backed tab (`<= 20`) |
 | Save | `Cmd+S` | Atomically save preserving encoding and `LF`/`CRLF`/`CR` |
 | Save As | `Shift+Cmd+S` | Save the active document to a new path |
+| New Snippet | `File / Cmd+Return` | Create a named Markdown snippet in `~/.SwiftEdit/snippets` and open it in the editor |
+| Save as Snippet | `File / Right-Click` | Save the active document as a reusable snippet with YAML frontmatter variables |
+| Snippet Manager | `File / Right-Click` | Browse, search frontmatter, preview, edit, or Trash saved snippets |
 | Close Document | `Shift+Cmd+W` | Close the active tab (prompts if unsaved; blocked on pinned tabs) |
 | Quit SwiftEdit | `Cmd+Q` | Quit application (prompts if any tab has unsaved edits) |
 
@@ -66,7 +69,9 @@ SwiftEdit provides two interactive ways to browse and execute shortcuts:
 | Next / Previous Tab | `Shift+Cmd+]` / `Shift+Cmd+[` | Cycle through open workspace tabs (`Ctrl+Tab`, `Cmd+1..9`) |
 | Next / Previous Difference | `F7` / `Shift+F7` | Jump across hunks in the File Compare diff pane |
 | Accept Word Completion | `Tab` | Accept inline ghost-text suggestion (`Esc` dismisses) |
-| Contextual Actions | `Cmd+Return` | Open Surround With, Send to Terminal, Reveal in Folder Navigator, Start Dictation Here, and Duplicate Document palette |
+| Contextual Actions | `Cmd+Return` | Open Surround With, Send to Terminal, Reveal in Folder Navigator, Start Dictation Here, Duplicate Document, and Snippets palette |
+| Insert Snippet Here | `Cmd+Return / Right-Click` | Insert a saved snippet at the caret, prompting for typed variables if declared |
+| Insert Variable Here | `File / Cmd+Return / Right-Click` | Register a typed variable in frontmatter and insert `{{name}}` at the caret (inside `~/.SwiftEdit/snippets/*.md`) |
 | Format Markdown or JSON Document | `Shift+Cmd+F` | Format full Markdown (AST) or JSON (2-space sorted keys) document |
 | Format Markdown Section | `Option+Shift+Cmd+F` | Format only selected Markdown lines |
 | Bold / Italic / Inline Code | `Shift+Cmd+B` / `Cmd+I` / `Cmd+E` | Toggle Markdown emphasis or inline code |
@@ -103,6 +108,7 @@ SwiftEdit provides two interactive ways to browse and execute shortcuts:
 - **BiDi (Trojan Source) Detection**: files containing Unicode bidirectional control characters display an immediate warning banner.
 - **Binary Quarantine & Empty Session Filtering**: files with NUL bytes open in transient read-only mode with Save, Format, Duplicate, Pin, and Session Recovery disabled; empty or whitespace-only untitled tabs are excluded from recovery persistence and purged on startup.
 - **Path, Extension & Symlink Confinement**: Folder Navigator operations, **Reveal in Folder Navigator**, preview local images, `.git/HEAD` inspection, and session recovery manifests reject escaping symlinks and path traversal; language classification inspects only the final extension to block double-extension smuggling.
+- **Snippet Confinement & Input Bounds**: `~/.SwiftEdit/snippets` enforces `0700` directory permissions, single-segment kebab-case filenames, canonical symlink confinement, `8 KiB` `0x00` binary quarantine, `1 MiB` file cap, Trash-only deletion, `^[A-Za-z_][A-Za-z0-9_-]{0,63}$` variable identifier validation (`<= 128` variables), linear non-recursive `{{var}}` rendering, and strict scoping of **Insert Variable Here…** exclusively to confined writable `.md` files inside `~/.SwiftEdit/snippets`.
 - **Dictation Isolation**: **Start Dictation Here** operates strictly on writable non-binary, non-tail-only editor buffers using standard macOS `startDictation:` dispatch with zero additional entitlements.
 - **Verified Bundled Fonts**: bundled OpenDyslexic font files are SHA-256 verified before process-scoped registration (`OpenDyslexicBundle`).
 

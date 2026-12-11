@@ -584,11 +584,12 @@ extension SwiftEditWorkbenchModel {
         let startURL = activeFileDir ?? workspaceState.selectedFolderURL ?? scope
         if let cached = caches.statusBar.gitBranch,
            cached.startURL == startURL,
-           cached.scopeURL == scope {
+           cached.scopeURL == scope,
+           Date().timeIntervalSince(cached.readAt) < WorkbenchStatusBarCaches.gitBranchLifetime {
             return cached.branch
         }
         let resolved = GitHeadBranchReader.readBranchName(startingAt: startURL, withinScope: scope, fileSystem: deps.fileSystem)
-        caches.statusBar.gitBranch = (startURL, scope, resolved)
+        caches.statusBar.gitBranch = (startURL, scope, resolved, Date())
         return resolved
     }
 

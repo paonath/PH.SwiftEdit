@@ -76,6 +76,7 @@ Press **`Cmd+Return`** anywhere in the editor (or right-click) to access context
 - **Reveal in Folder Navigator** *(when the active tab is backed by a file on disk)*: expands the left Folder Navigator, navigates to the file's canonical containing directory (preserving any ancestor workspace root), refreshes the listing, and highlights the file.
 - **Start Dictation Here** *(when the active tab is writable and not binary or tail-only)*: focuses the active editor text view and starts native macOS dictation at the current caret or selection.
 - **Duplicate Document** *(always available on non-binary, non-tail-only tabs)*: creates a non-overwriting copy of the active document (`name copy.ext`, `name copy 2.ext`, …).
+- **Snippets (`Insert Snippet Here`, `New Snippet…`, `Save as Snippet…`, `Snippet Manager…`, and `Insert Variable Here…`)**: insert reusable templates from `~/.SwiftEdit/snippets` at the caret (prompting for typed variables when declared), create or save templates, open the Master-Detail **Snippet Manager**, or — exclusively while editing a confined `~/.SwiftEdit/snippets/*.md` tab — register a typed template variable in YAML frontmatter and insert `{{name}}` in one undo step (see [Chapter 3: Markdown, YAML & JSON](03-markdown-and-yaml.md#functional-markdown-snippets--typed-template-variables)).
 - Filter rows in the `Cmd+Return` palette by typing, navigate with `Up`/`Down` arrows, expand/collapse groups with `Right`/`Left` arrows, confirm with `Return`, or dismiss with `Esc` or any outside click.
 
 ---
