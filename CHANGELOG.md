@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased] - 2026-12-11 UTC
+Branch: main | Spec: 044-snippet-manager-redesign-new-snippet-and-guided-variables
+
+### Added
+- Added `SnippetVariableAuthoringCodec` and `SnippetVariableInsertionPlan` (`Sources/SwiftEditCore/MarkdownLintAndFormat/Snippets/SnippetVariableAuthoringCodec.swift`) to surgically register or update `- <VarName>: <type>` in line-1 YAML frontmatter while preserving custom YAML keys, comments, and `LF`/`CRLF`/`CR` line endings and inserting `{{<VarName>}}` at the adjusted body cursor (`SnippetVariableAuthoringCodecTests`, `openspec/specs/markdown-snippets-template-variables-and-manager/spec.md`).
+- Added name-first `New Snippet…` workflow (`NewSnippetPromptState`, `NewSnippetNameSheetView`, `ElementContextualActionKind.newSnippet`, and `SwiftEditCommands` menu entry) creating `~/.SwiftEdit/snippets/<kebab-name>.md` with canonical `description: ""` / `variables: []` frontmatter, refreshing `cachedSnippets`, and opening the new template directly in an editor tab (`WorkbenchSnippetsTests`).
+- Added guided `Insert Variable Here…` workflow (`InsertSnippetVariableWizardState`, `InsertSnippetVariableSheetView`, `ElementContextualActionKind.insertSnippetVariable`, and `TextViewSnippetMenuContext.canInsertVariable`) exposed exclusively on confined `~/.SwiftEdit/snippets/*.md` tabs via right-click `NSMenu`, `Cmd+Return` contextual palette, and menu bar with existing-variable reuse chips and single-`Cmd+Z` undo (`WorkbenchSnippetsTests`).
+
+### Changed
+- Redesigned `SnippetManagerSheetView` (`Sources/SwiftEditUI/Views/SnippetManagerAndVariableWizardViews.swift`) and `SnippetManagerState` (`Sources/SwiftEditUI/Workbench/WorkbenchSnippetController.swift`) into a Zed-neutral Master-Detail split inspector (`minWidth: 740, minHeight: 480`) with `+ New Snippet…` CTA, auto-focused bordered search with clear button, `↑`/`↓`/`Return` keyboard navigation, inline `Edit` and `Delete` row actions, and on-demand `SnippetDocument` preview loading while keeping `SnippetCacheEntry` strictly `(name, description)`.
+
+### Security
+- Enforced fail-closed `SnippetTemplateCodec.isValidVariableName` validation (`^[A-Za-z_][A-Za-z0-9_-]{0,63}$`, `CWE-74`), `<= 128` variables cap (`CWE-400`), frontmatter-interior caret redirection to the Markdown body start, non-destructive `New Snippet…` collision handling blocking silent overwrites (`DATA-004`), canonical symlink confinement (`resolvingSymlinksInPath()`, `CWE-59`, `SEC-003`) across Master-Detail preview/edit/delete and `Insert Variable Here…` scope gating, and strict omission of `Insert Variable Here…` on untitled, external, symlinked, binary, or log-tail tabs.
+
+## [Unreleased] - 2026-12-11 UTC
 Branch: main | Spec: 043-markdown-snippets-template-variables-and-manager
 
 ### Added
