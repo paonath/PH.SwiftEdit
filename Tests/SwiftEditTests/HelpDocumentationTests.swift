@@ -46,6 +46,27 @@ struct HelpDocumentationTests {
         }
     }
 
+    @Test("P-HELP3: bundled help chapters and CheatSheet catalog explain Markdown Snippets and guided variables")
+    func pBundledHelpAndCheatSheetCoverSnippets() throws {
+        let readme = try #require(HelpDocumentation.readme())
+        let mdChapter = try #require(HelpDocumentation.chapters.first { $0.resourceName == "03-markdown-and-yaml" })
+        let mdGuide = try #require(HelpDocumentation.markdown(for: mdChapter))
+        let titles = Set(KeyboardShortcutsCheatSheetCatalog.allSections.flatMap(\.items).map(\.title))
+
+        #expect(readme.contains("Snippet Manager"))
+        #expect(readme.contains("Insert Variable Here"))
+        #expect(mdGuide.contains("~/.SwiftEdit/snippets/*.md"))
+        #expect(mdGuide.contains("New Snippet"))
+        #expect(mdGuide.contains("Save as Snippet"))
+        #expect(mdGuide.contains("Insert Variable Here"))
+        #expect(mdGuide.contains("Insert Snippet Here"))
+        #expect(titles.contains("New Snippet"))
+        #expect(titles.contains("Save as Snippet"))
+        #expect(titles.contains("Snippet Manager"))
+        #expect(titles.contains("Insert Variable Here"))
+        #expect(titles.contains("Insert Snippet Here"))
+    }
+
     @Test("N-HELP1: the README never names the app PH.SwiftEdit outside repository and release-archive references")
     func nNoLegacyAppName() {
         // GIVEN the README lines that mention PH.SwiftEdit

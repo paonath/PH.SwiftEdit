@@ -272,7 +272,7 @@ public enum ElementContextualActionCatalog {
     public static let openSnippetManagerAction = ElementContextualAction(
         id: "document.openSnippetManager",
         title: "Snippet Manager…",
-        preview: "edit/delete",
+        preview: "manage",
         iconName: "braces",
         kind: .openSnippetManager
     )

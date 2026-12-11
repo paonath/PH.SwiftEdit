@@ -32,7 +32,7 @@ Read the complete, chapter-by-chapter **[SwiftEdit User Guide](docs/guide/00-ind
   - Four zero-dependency, WCAG-AA-verified (`>= 4.5:1`) syntax color schemes (**SwiftEdit Default**, **Catppuccin**, **GitHub**, **Tokyo Night**) across Light (`#FFFFFF`) and Black (`#000000`) modes, selectable live in **Settings → Fonts (Editor) → Syntax Scheme**.
   - Antique parchment-yellow highlighting for inline and fenced backtick code spans.
   - High-contrast purple selection with synchronous soft secondary highlighting and non-color-only underlines for all other occurrences of the selected word or token (in both the editor and the integrated log viewer).
-- **Inline ghost-text completion & contextual actions**: in-memory per-document word completion (`Tab` accepts, `Esc` dismisses), repeated double-click cycle (`word → token → caret`), `Cmd+Return` contextual palette and right-click `NSMenu` offering **Surround With**, **Send to Terminal** (without auto-Return and with multiline confirmation warning), **Reveal in Folder Navigator** (for disk-backed tabs), **Start Dictation Here** (writable tabs), and **Duplicate Document**.
+- **Inline ghost-text completion & contextual actions**: in-memory per-document word completion (`Tab` accepts, `Esc` dismisses), repeated double-click cycle (`word → token → caret`), `Cmd+Return` contextual palette and right-click `NSMenu` offering **Surround With**, **Send to Terminal** (without auto-Return and with multiline confirmation warning), **Reveal in Folder Navigator** (for disk-backed tabs), **Start Dictation Here** (writable tabs), **Duplicate Document**, and **Snippets** (**Insert Snippet Here**, **New Snippet…**, **Save as Snippet…**, **Snippet Manager…**, and **Insert Variable Here…** inside `~/.SwiftEdit/snippets/*.md`).
 - **Atomic line commands**: Move Line Up/Down (`Option+Up` / `Option+Down`), Delete Line (`Ctrl+Shift+K`), Join Lines (`Ctrl+J`), Sort Lines Ascending/Descending, and Trim Trailing Whitespace (manual or automatic on save in Settings).
 - **Clean startup, tabs & sessions**: opens onto a clean empty workspace on first launch, excludes empty/whitespace-only untitled tabs from session persistence and startup restoration, automatically reopens pinned documents on restart, supports tab pinning/reordering, middle-click close, bulk tab context actions (*Close Tabs to the Right*, *Close Other Tabs*, *Close All Unpinned Tabs*, *Close All Tabs*), `Shift+Cmd+T` *Reopen Closed Tab* (`<= 20`), tab cycling (`Shift+Cmd+]`/`[`, `Ctrl+Tab`, `Cmd+1..9`), dynamic untitled tab names, unsaved-change prompts (untouched or baseline-reverted tabs close immediately), and automatic crash recovery.
 - **Explicit save & status bar**: preserves text encoding (`UTF-8`, `UTF-16`) and line endings (`LF`, `CRLF`, `CR`) with interactive status-bar Encoding and Line-Ending menus, selection character/line counters, Markdown word counters, and a confined `.git/HEAD` branch badge.
@@ -48,6 +48,7 @@ Read the complete, chapter-by-chapter **[SwiftEdit User Guide](docs/guide/00-ind
 - Native offline preview (`Cmd+P`) rendered with SwiftUI (zero WebKit), featuring top-right **Copy** buttons on all fenced code blocks and line-1 frontmatter **Properties** cards, plus native SwiftUI `Canvas` rendering for `markmap`/`mindmap` and `mermaid` (`flowchart`, `sequenceDiagram`, `stateDiagram`) diagrams with a `Diagram / Code` toggle.
 - Document Navigator (`Option+\`) for headings and YAML keys — press `Enter` or click any row to jump directly to the target line — plus Distraction-Free mode (`Option+1`).
 - YAML frontmatter highlighting and an inline **Properties** panel for editing top-level keys and lists.
+- **Markdown Snippets & Typed Template Variables (`~/.SwiftEdit/snippets/*.md`)**: create named templates with **File → New Snippet…** or save existing buffers with **Save as Snippet…** (auto-detecting `{{VarName}}` placeholders), manage and preview templates in the Master-Detail **Snippet Manager…** with full-text YAML frontmatter search and confirmed Trash deletion, insert snippets via `Cmd+Return` or right-click (**Insert Snippet Here**) with typed `text`/`date`/`datetime`/`bool` inputs and `remove empty var`, and use guided **Insert Variable Here…** when editing snippet files to register variables surgically in frontmatter and insert `{{VarName}}` in one undo step.
 
 ### YAML, JSON / JSONL, and HTML
 
@@ -122,7 +123,7 @@ The installer verifies the SHA-256 checksum before replacing `/Applications/Swif
 | Duplicate Line or Selection | `Cmd+D` |
 | Move Line Up / Down | `Option+Up` / `Option+Down` |
 | Delete Line / Join Lines | `Ctrl+Shift+K` / `Ctrl+J` |
-| Contextual Actions (Surround, Send to Terminal, Reveal, Dictation, Duplicate) | `Cmd+Return` |
+| Contextual Actions (Surround, Send to Terminal, Reveal, Dictation, Duplicate, Snippets) | `Cmd+Return` |
 | Format Markdown or JSON / Format Markdown Section | `Shift+Cmd+F` / `Option+Shift+Cmd+F` |
 | Markdown Preview / Diagnostics | `Cmd+P` / `Shift+Cmd+M` |
 | File Compare / Next & Previous Diff Hunk | `Shift+Cmd+D` / `F7` & `Shift+F7` |

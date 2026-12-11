@@ -70,6 +70,68 @@ When a writable Markdown file begins with a YAML frontmatter block (`---` … `-
 
 ---
 
+## Functional: Markdown Snippets & Typed Template Variables
+
+SwiftEdit includes a local, file-based snippet library stored as standard Markdown files with line-1 YAML frontmatter inside **`~/.SwiftEdit/snippets/*.md`**. On startup, SwiftEdit caches only `(name, description)` per snippet so memory stays minimal regardless of template size, loading full template bodies and frontmatter headers on demand.
+
+### Snippet File Format
+
+Each snippet file (`~/.SwiftEdit/snippets/<kebab-name>.md`) uses standard Markdown with optional YAML frontmatter:
+
+```markdown
+---
+description: "Customer record template"
+variables:
+  - CustomerName: text
+  - BirthDate: date
+  - CreatedAt: datetime
+  - IsActive: bool
+---
+# {{CustomerName}}
+
+- Date of birth: {{BirthDate}}
+- Created: {{CreatedAt}}
+- Active: {{IsActive}}
+```
+
+- **Supported variable types**: `text` (free-form string), `date` (ISO `YYYY-MM-DD` picker), `datetime` (date + time picker), and `bool` (`true` / `false` toggle).
+- **Name validation**: variable identifiers must match `^[A-Za-z_][A-Za-z0-9_-]{0,63}$` (up to `128` variables per snippet). Any custom YAML properties (such as `author` or `tags`) and comments in the frontmatter are preserved and remain searchable.
+
+### Creating Snippets (`New Snippet…` & `Save as Snippet…`)
+
+- **Name-First Creation (`New Snippet…`)**: available from **File → New Snippet…**, the `Cmd+Return` contextual palette, or the **`+ New Snippet…`** button inside **Snippet Manager**. Enter a snippet name (for example `"template sql"`), preview the derived kebab-case filename (`~/.SwiftEdit/snippets/template-sql.md`), and click **Create & Edit**:
+  - SwiftEdit atomically creates `~/.SwiftEdit/snippets/template-sql.md` with canonical YAML frontmatter (`description: ""`, `variables: []`), refreshes the snippet cache, and opens the file directly as an active editor tab so you can author it like any Markdown document (`Cmd+S` refreshes the snippet cache automatically).
+  - If a snippet with that slug already exists, overwrite is blocked and an **Open Existing Snippet** option lets you open the existing template safely instead of replacing it.
+- **Save Existing Buffer (`Save as Snippet…`)**: available from **File → Save as Snippet…**, the editor right-click menu, or `Cmd+Return` on any writable non-binary, non-tail-only tab:
+  - **Step 1**: enter the snippet name (confirming explicitly if overwriting an existing snippet).
+  - **Step 2**: set the optional `description` and review or add typed `variables` (placeholders like `{{VarName}}` already present in the document are auto-detected and pre-populated).
+
+### Guided Variable Insertion (`Insert Variable Here…`)
+
+When the active writable tab is a confined `.md` file inside **`~/.SwiftEdit/snippets/`**, SwiftEdit exposes **Insert Variable Here…** in the **File** menu, editor right-click menu, and `Cmd+Return` contextual palette (hidden and disabled on untitled tabs, external files, symlink targets, binary tabs, and live log-tail tabs):
+
+- Choose an existing declared variable chip with one click or enter a new variable name and select its type (`text`, `date`, `datetime`, or `bool`).
+- A live preview shows both the cursor token (`{{VarName}}`) and the YAML frontmatter entry (`- VarName: type`).
+- Confirming performs a **single undoable `BufferRevision`** (`Cmd+Z` reverts both changes together): it registers or updates `- VarName: type` surgically in line-1 YAML frontmatter (preserving custom keys, existing indentation, comments, and `LF`/`CRLF`/`CR` line endings, or prepending frontmatter if absent) and inserts `{{VarName}}` at the target caret (redirecting frontmatter-interior carets safely to the start of the Markdown body).
+
+### Master-Detail Snippet Manager (`Snippet Manager…`)
+
+Open **File → Snippet Manager…** (or from `Cmd+Return` / right-click) to browse and organize your snippet library in a split Master-Detail inspector:
+
+- **Search & Keyboard Navigation**: the search bar is focused automatically and filters across `name`, `description`, variable names, and cached YAML frontmatter properties (`Escape` closes, clear button resets, `↑`/`↓` moves selection, `Return` or double-click opens the selected snippet in an editor tab).
+- **Master List & Inline Actions**: each row shows the snippet name, derived `<kebab-name>.md` slug, description preview, and inline **Edit** and **Trash** buttons.
+- **Detail Inspector**: loads the selected snippet on demand, displaying `<kebab-name>.md`, full description, typed `{{Var}}` variable pills, a scrollable template body preview (capped at `8,000` characters for responsiveness), and quick actions (**Move to Trash** with confirmation, **Insert Here** into the originating writable tab, and **Edit in Editor**).
+
+### Inserting a Snippet (`Insert Snippet Here`)
+
+Right-click in any writable editor tab (or press `Cmd+Return` and select a snippet under **Insert Snippet Here**), or click **Insert Here** from the Snippet Manager inspector:
+
+- Snippets without declared variables insert their body directly at the caret in one undo step.
+- Snippets declaring variables open a typed input dialog (`text` field, `date` / `datetime` pickers, `bool` toggle) with a **Valorizza** checkbox on typed controls and a **remove empty var** toggle that strips blank `{{Var}}` placeholders instead of leaving literal tokens behind.
+- Insertion binds to the originating tab, runs linearly in a single `Cmd+Z` undo step, and never modifies the source template on disk.
+
+---
+
 ## Functional: Native YAML Support
 
 Opening a `.yml` or `.yaml` file enables native YAML tooling:
@@ -100,5 +162,8 @@ Opening a `.json` or `.jsonl` file enables native JSON tooling:
 | `MarkdownQuickFixResolver` | `Sources/SwiftEditCore/MarkdownLintAndFormat/MarkdownQuickFixResolver.swift` | Revision-pinned single quick fix and idempotent batch Fix All |
 | `MarkdownPreviewProjector` & `MarkdownDiagramPreviewView` | `Sources/SwiftEditCore/MarkdownLintAndFormat/` & `Sources/SwiftEditUI/Views/` | Off-main-thread projection above `64 KiB`, zero WebKit, native SwiftUI `Canvas` diagrams |
 | `FrontmatterPropertyParser` / `Writer` | `Sources/SwiftEditCore/MarkdownLintAndFormat/YAMLSupport/FrontmatterProperties.swift` | Parses and mutates YAML frontmatter into single atomic `TextEdit` operations |
+| `SnippetTemplateCodec` & `SnippetVariableAuthoringCodec` | `Sources/SwiftEditCore/MarkdownLintAndFormat/Snippets/` | Bidirectional snippet filename derivation, YAML frontmatter round-trip, surgical variable registration, and linear single-pass `{{var}}` rendering |
+| `SnippetLibraryStore` & `WorkbenchSnippetController` | `Sources/SwiftEditCore/WorkspaceAndTabSession/` & `Sources/SwiftEditUI/Workbench/` | `0700` symlink-confined `~/.SwiftEdit/snippets` store, lightweight `(name, description)` cache, cached header search, and modal workflow state |
+| `SnippetDialogsAndManagerView` & `SnippetManagerAndVariableWizardViews` | `Sources/SwiftEditUI/Views/` | Two-step `Save as Snippet…`, Master-Detail `Snippet Manager`, name-first `New Snippet…`, guided `Insert Variable Here…`, and typed `Insert Snippet Here` dialogs |
 | `YAMLStructureLinter` & `YAMLOutlineEngine` | `Sources/SwiftEditCore/MarkdownLintAndFormat/YAMLSupport/` | Linear `YML001`–`YML005` validation and bounds-safe key outline extraction |
 | `JSONSyntaxHighlighter`, `JSONStructureLinter` & `JSONFormatter` | `Sources/SwiftEditCore/MarkdownLintAndFormat/JSONSupport/` | Viewport JSON/JSONL highlighting, iterative `128`-depth linter, and sorted-key formatting |

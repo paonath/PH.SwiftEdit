@@ -19,6 +19,7 @@ extension SwiftEditWorkbenchModel {
     private static let overlaysRetainingFocus: Set<CheatSheetCommand> = [
         .showCheatSheet, .toggleShortcutsPanel, .find, .findAndReplace,
         .goToLine, .documentNavigator, .contextualActions,
+        .newSnippet, .saveAsSnippet, .openSnippetManager, .insertSnippetVariable,
     ]
 
     private static let cheatSheetWorkbenchActions: [CheatSheetCommand: @MainActor (SwiftEditWorkbenchModel) -> Void] = [
@@ -28,6 +29,10 @@ extension SwiftEditWorkbenchModel {
         .openAllFiles: { $0.openAllFilesInFolderViaPanel() },
         .save: { if $0.safetyBanner.canSave { $0.saveActiveDocument() } },
         .saveAs: { if $0.safetyBanner.canSave { $0.saveActiveDocumentAsViaPanel() } },
+        .newSnippet: { _ = $0.presentNewSnippetPrompt() },
+        .saveAsSnippet: { if $0.canManageOrInsertSnippets { _ = $0.presentSaveAsSnippet() } },
+        .openSnippetManager: { $0.presentSnippetManager() },
+        .insertSnippetVariable: { if $0.canInsertSnippetTemplateVariable { _ = $0.presentInsertVariableHere() } },
         .closeDocument: { $0.requestCloseActiveTab() },
         .quit: { _ in NSApp.terminate(nil) },
         .duplicate: { if $0.safetyBanner.canSave { $0.performCommandD() } },

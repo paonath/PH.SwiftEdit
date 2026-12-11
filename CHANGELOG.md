@@ -4,22 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Unreleased] - 2026-12-11 UTC (adversarial review)
+## [Unreleased] - 2026-12-11 UTC
+Branch: bugfix/snippet-review-findings | Commit: c8a90e3
+
+### Added
+- Documented Markdown Snippets, typed template variables, `New Snippet…`, `Save as Snippet…`, Master-Detail `Snippet Manager…`, `Insert Snippet Here`, and guided `Insert Variable Here…` in `README.md`, `docs/guide/`, synchronized offline `Sources/SwiftEditUI/Resources/Help/`, and `KeyboardShortcutsCheatSheetCatalog` (`HelpDocumentationTests`).
 
 ### Changed
-
-- Snippet Manager search filters cached frontmatter instead of rescanning the folder on every keystroke; the template preview shows at most 8,000 characters
+- Cached parsed snippet frontmatter headers (`SnippetLibraryStore.loadHeaders`, `filterHeaders`) so `Snippet Manager` search filters in memory instead of rescanning `~/.SwiftEdit/snippets` on every keystroke, and capped `SnippetInspectorPaneView` template body previews at `8,000` characters (`SnippetManagerAndVariableWizardViews.swift`, `c8a90e3`).
 
 ### Fixed
-
-- Snippet variables written as a YAML sequence at column 0 are recognised, and Insert Variable keeps the existing indentation
-- Insert Variable no longer discards a non-empty inline `variables:` value
-- Snippets over 64 KiB no longer disappear from the list when a multibyte character straddles the header scan window
-- A snippet or variable is no longer inserted into another tab if the active tab changed while its dialog was open
-- Save as Snippet keeps a leading `---` block in non-Markdown files
-- Lowering the seconds of a `datetime` variable no longer advances the minute
-- Add Variable proposes unused names; closing Snippet Manager also closes its New Snippet prompt
-- The Git branch badge reflects an external checkout again
+- Recognised column-`0` YAML `variables:` sequences in `SnippetTemplateCodec` and `SnippetVariableAuthoringCodec`, preserving existing item indentation and inline `variables:` comments/values instead of overwriting them (`SnippetAdversarialRegressionTests`, `c8a90e3`).
+- Trimmed `SnippetLibraryStore` `64 KiB` header scan prefixes at line boundaries (`trimmedToLineBoundary`) so snippets larger than `64 KiB` stay visible when a multibyte scalar straddles the scan window (`c8a90e3`).
+- Bound `Insert Snippet Here` and `Insert Variable Here…` dialog submissions to their originating `targetTabID` (`WorkbenchSnippetController` / `SwiftEditWorkbenchModel+Snippets.swift`) so switching tabs while a sheet is open cannot insert into another tab (`c8a90e3`).
+- Preserved leading `---` YAML frontmatter blocks in `Save as Snippet…` for non-Markdown files, prevented the `datetime` seconds stepper from advancing the minute (`SnippetDialogsAndManagerView.swift`), proposed unused variable names in `Add Variable`, closed any nested `New Snippet…` prompt when dismissing `Snippet Manager`, and expired `GitHeadBranchReader` cache entries on external checkouts (`WorkbenchDependenciesAndCaches.swift`, `c8a90e3`).
 
 ## [Unreleased] - 2026-12-11 UTC
 Branch: main | Spec: 044-snippet-manager-redesign-new-snippet-and-guided-variables
