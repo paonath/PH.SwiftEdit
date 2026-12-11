@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased] - 2026-12-11 UTC
+Branch: main | Spec: 043-markdown-snippets-template-variables-and-manager
+
+### Added
+- Added `SnippetTemplateCodec`, `SnippetVariableType` (`text`, `date`, `datetime`, `bool`), `SnippetVariableDefinition`, and `SnippetDocument` (`Sources/SwiftEditCore/MarkdownLintAndFormat/Snippets/SnippetTemplateCodec.swift`) with bidirectional `name <-> filename` derivation, line-1 YAML frontmatter round-trip, placeholder discovery (`detectBodyPlaceholders(in:)`), and linear single-pass `{{<var-name>}}` rendering with `removeEmptyVariables` policy (`SnippetTemplateCodecTests`, `openspec/specs/markdown-snippets-template-variables-and-manager/spec.md`).
+- Added `SnippetLibraryStore` and two-field `SnippetCacheEntry` (`name`, `description`) in `Sources/SwiftEditCore/WorkspaceAndTabSession/SnippetLibraryStore.swift` managing `~/.SwiftEdit/snippets/*.md` startup cache, atomic saves, Trash-backed deletes, and on-demand full-text YAML frontmatter search (`SnippetLibraryStoreTests`).
+- Added `WorkbenchSnippetController`, `SwiftEditWorkbenchModel+Snippets`, and `SnippetDialogsAndManagerView` (`Sources/SwiftEditUI/`) integrating two-step `Save as Snippet…` with variable auto-detection and overwrite confirmation, `Snippet Manager…` (`Edit Snippet` in tab with `Cmd+S` cache refresh, `Delete Snippet` to Trash, full-text frontmatter search), and contextual `Insert Snippet Here` (right-click & `Cmd+Return`) with typed controls, `"Valorizza"` toggles, `remove empty var`, and single-Undo insertion without mutating disk templates or rebuilding the cache (`WorkbenchSnippetsTests`).
+
+### Security
+- Enforced single-segment filename validation, canonical symlink confinement (`resolvingSymlinksInPath()`), `0700` snippet directory permissions, `8 KiB` `0x00` binary quarantine, `1 MiB` file cap, escaped YAML scalar serialization (`CWE-74`), linear non-recursive `{{<var-name>}}` substitution (`CWE-1336`), system Trash deletion, and fail-closed lockout on binary read-only or live log-tail tabs.
+
 ## [0.1.9] - 2026-11-26 UTC
 Branch: main | Spec: 042-lean-release-pipeline-functional-tests
 
