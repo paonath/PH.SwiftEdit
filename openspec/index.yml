@@ -4,6 +4,12 @@
 always_read:
   - "openspec/Constitution.md"
 specs:
+  - id: "043-markdown-snippets-template-variables-and-manager"
+    status: "draft"
+    date: "2026-12-11"
+    capabilities: ["markdown-snippets-template-variables-and-manager"]
+    path: "openspec/changes/043-markdown-snippets-template-variables-and-manager"
+    summary: "Markdown snippets in ~/.SwiftEdit/snippets: YAML frontmatter variables, startup cache, 2-step save, manager & insert"
   - id: "042-lean-release-pipeline-functional-tests"
     status: "implemented"
     date: "2026-11-26"
