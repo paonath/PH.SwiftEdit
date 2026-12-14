@@ -24,7 +24,7 @@ Introduces execution of third-party code, a subprocess and a library-validation 
 - Owner: Paolo Innocenti
 - Domain: apple-swift-macos, macos-plugin-isolation
 - Reviewer: cyber-security-expert
-- Branch: main (implement on feature/plugin-runtime)
+- Branch: main (implement on feature/plugin-runtime) (implemented: feature/plugin-runtime)
 - Manual-Steps: manual-steps.md (lang: it)
 - Modifies-Specs: none
 - Constitutional-Rules: [AR-001, AR-002, AR-003, AR-004, AR-005, API-001, API-002, API-003, API-004, API-005, API-006, SEC-001, SEC-003, SEC-004, SEC-006, TEST-001, TEST-003, TEST-006, SDD-001, SDD-005, SDD-006, SDD-007]
