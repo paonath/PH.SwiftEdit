@@ -27,7 +27,7 @@ Every `[Security]` test keeps running unconditionally in both workflows. The che
 - Owner: Paolo Innocenti
 - Domain: CI/CD, test governance
 - Reviewer: swift-macos-expert, cyber-security-expert
-- Branch: main
+- Branch: main (implemented: feature/app-logging)
 - Manual-Steps: none
 - Modifies-Specs: `042-lean-release-pipeline-functional-tests` (`Lean Release Pipeline Functional-Only Test Gate`)
 - Constitutional-Rules: `AR-001`, `TEST-001`, `TEST-002`, `TEST-003`, `TEST-004`, `TEST-006`, `TEST-008`, `SEC-003`, `SEC-009`, `SEC-010`, `SDD-001`, `SDD-002`, `SDD-003`
