@@ -5,10 +5,10 @@ always_read:
   - "openspec/Constitution.md"
 specs:
   - id: "047-plugin-runtime-protocol-and-isolation"
-    status: "draft"
+    status: "implemented"
     date: "2026-12-14"
     capabilities: ["plugin-runtime-and-isolation"]
-    path: "openspec/changes/047-plugin-runtime-protocol-and-isolation"
+    path: "openspec/changes/archive/2026-12-14-047-plugin-runtime-protocol-and-isolation"
     summary: "macOS plugin runtime: sandboxed helper per plugin, framed JSON protocol v1, supervisor, storage broker, logs"
   - id: "046-application-diagnostics-logging"
     status: "draft"

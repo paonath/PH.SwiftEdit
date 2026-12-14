@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased] - 2026-12-14 UTC
+Branch: feature/plugin-runtime | Commit: 27cfa5d | Spec: 047-plugin-runtime-protocol-and-isolation
+
+### Added
+- A macOS plugin runtime: each plugin runs in its own `SwiftEditPluginHost` helper and speaks a versioned, framed JSON protocol, with on-demand start, idle stop, timeouts, restart back-off and auto-disable after repeated crashes; installing plugins is not available yet (`20cf3ee`).
+- The `PH.SwiftEdit.Plugin.Core` library product for writing plugins, and storage access limited to each plugin's data folder (`20cf3ee`).
+- `plugin.*` events in the app log and a separate rotating log per plugin under `~/Library/Logs/PH.SwiftEdit/plugins/` (`20cf3ee`).
+- A `Debug` menu with a test plugin, present only in Debug builds (`20cf3ee`).
+
+### Changed
+- Constitution 1.9.0: local plugin IPC is the only activated API contract, and only the plugin helper may relax library validation (`20cf3ee`).
+
+### Security
+- The plugin helper runs in the App Sandbox without network access and reads only `~/.SwiftEdit/plugins/` from the home folder; the app entitlements are unchanged (`20cf3ee`).
+- Plugin traffic is bounded: 4 MiB and 64 nesting levels per message, limited pipe queues, at most eight concurrent host requests and a rate-limited plugin log (`20cf3ee`, `028883d`, `75b3946`).
+
+## [Unreleased] - 2026-12-14 UTC
 Branch: feature/app-logging | Spec: 045-durable-release-pipeline-timing-fitness-and-parity
 
 ### Changed
