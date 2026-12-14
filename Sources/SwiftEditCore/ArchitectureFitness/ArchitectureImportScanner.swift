@@ -11,7 +11,7 @@ public struct ArchitectureFitnessViolation: Sendable, Equatable {
     }
 }
 
-/// Static architecture fitness analyzer enforcing `SwiftEditCore` UI/network/database import isolation (`AR-002`, `DATA-001`) and `swift-markdown` dependency allowlisting (`AR-005`).
+/// Static architecture fitness analyzer enforcing `SwiftEditCore` UI/network/database import isolation (`AR-002`, `DATA-001`) and external dependency allowlisting (`AR-005`).
 public enum ArchitectureImportScanner {
     private static let forbiddenCoreModules: Set<String> = [
         "AppKit",
@@ -24,12 +24,17 @@ public enum ArchitectureImportScanner {
         "SQLite3",
         "CoreData",
         "SwiftData",
+        "Logging",
+        "CocoaLumberjack",
+        "CocoaLumberjackSwiftLogBackend",
     ]
 
     private static let allowlistedPackageIdentities: Set<String> = [
         "swift-markdown",
         "swift-cmark",
         "swiftterm",
+        "swift-log",
+        "cocoalumberjack",
     ]
 
     /// Scans a single Swift source text and reports any forbidden framework imports inside `SwiftEditCore`.
@@ -72,7 +77,7 @@ public enum ArchitectureImportScanner {
         return moduleSpecifier.split(separator: ".").first.map(String.init)
     }
 
-    /// Validates resolved SwiftPM package identities against the `AR-005` allowlist (`swift-markdown` and transitive `swift-cmark`).
+    /// Validates resolved SwiftPM package identities against the `AR-005` allowlist (`swift-markdown`, transitive `swift-cmark`, `SwiftTerm`, `swift-log`, `CocoaLumberjack`).
     public static func validateExternalDependencies(packageIdentities: [String]) -> [ArchitectureFitnessViolation] {
         packageIdentities.compactMap { identity in
             let normalized = identity.lowercased()

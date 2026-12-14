@@ -8,7 +8,8 @@ struct PerfBaselineAndGoldenTests {
     private static let repoRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
-    @Test("P11: 20,000-line fixtures exist and the ranked analysis report lists at least three measured bottlenecks")
+    // Local only: materialises the 20,000-line benchmark fixtures.
+    @Test("P11: 20,000-line fixtures exist and the ranked analysis report lists at least three measured bottlenecks", .enabled(if: ReleasePipelineTestGate.shouldRunE2EUIAndStressTests))
     func p11FixturesAndRankedReport() throws {
         // GIVEN the benchmark fixtures and the analysis report path
         let reportURL = Self.repoRoot.appendingPathComponent("docs/qa/perf-analysis-016.md")

@@ -20,6 +20,9 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/swiftlang/swift-markdown.git", from: "0.5.0"),
         .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", from: "1.2.0"),
+        // Diagnostics (AR-005, SEC-008): exact pins; used by SwiftEditUI only.
+        .package(url: "https://github.com/apple/swift-log.git", exact: "1.18.0"),
+        .package(url: "https://github.com/CocoaLumberjack/CocoaLumberjack.git", exact: "3.10.0"),
     ],
     targets: [
         .target(
@@ -37,6 +40,9 @@ let package = Package(
             dependencies: [
                 "SwiftEditCore",
                 .product(name: "SwiftTerm", package: "SwiftTerm", condition: .when(platforms: [.macOS])),
+                .product(name: "Logging", package: "swift-log"),
+                .product(name: "CocoaLumberjack", package: "CocoaLumberjack"),
+                .product(name: "CocoaLumberjackSwiftLogBackend", package: "CocoaLumberjack"),
             ],
             resources: [
                 // OpenDyslexic (SIL OFL 1.1, unmodified upstream files, SHA-256 pinned in OpenDyslexicBundle).
@@ -54,6 +60,9 @@ let package = Package(
             dependencies: [
                 "SwiftEditCore",
                 "SwiftEditUI",
+                .product(name: "Logging", package: "swift-log"),
+                .product(name: "CocoaLumberjack", package: "CocoaLumberjack"),
+                .product(name: "CocoaLumberjackSwiftLogBackend", package: "CocoaLumberjack"),
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),

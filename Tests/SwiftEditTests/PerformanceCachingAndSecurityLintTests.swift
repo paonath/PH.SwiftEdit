@@ -72,8 +72,8 @@ private final class SuspendingLargeFileSystem: FileSystemProviding, @unchecked S
         self.blockingURL = blockingURL.standardizedFileURL
     }
 
-    func seed(url: URL, data: Data) {
-        fake.seed(url: url, data: data)
+    func seed(url: URL, data: Data, virtualByteSize: UInt64? = nil) {
+        fake.seed(url: url, data: data, virtualByteSize: virtualByteSize)
     }
 
     func waitUntilBlockingReadStarts() async {
@@ -148,33 +148,28 @@ private extension PreviewThumbnailCache {
 @Suite("PerformanceCachingAndSecurityLintTests")
 struct PerformanceCachingAndSecurityLintTests {
 
-    @Test("P8: Cached BracketTopology, non-blocking large-doc typing, O(1) lineCount gutter, async file load, and preview/diff eviction stay fast and bounded")
+    // CI: oversize rejection, async-open threshold (simulated sizes) and thumbnail eviction.
+    // Local only (HeavyDocumentAndTimingTests): 10k/20k/120k-line documents, caret and typing latency.
+    @Test("P8: Cached bracket pair, gutter lineCount, oversize rejection without reads, async file load, and preview/diff eviction")
     func p8CachingAsyncFileLoadAndEvictionMetrics() async throws {
-        // GIVEN a 10,000-line document with brackets and an isolated workbench + spy filesystem for 3 MiB valid & 65 MiB oversize files
+        // GIVEN a short bracketed document and a spy filesystem reporting a 3 MiB valid file and a 64 MiB + 1 oversize file
         let scope = URL(fileURLWithPath: "/tmp/ws-p8")
         let bigFileURL = scope.appendingPathComponent("large.md")
         let hugeFileURL = scope.appendingPathComponent("huge.md")
         let fs = OversizeGateSpyFileSystem()
-        let bigPayload = String(repeating: "line (a + b) [c] {d} prose\n", count: 120_000)
-        fs.seed(url: bigFileURL, data: Data(bigPayload.utf8))
+        fs.seed(url: bigFileURL, data: Data("# Large\n".utf8), virtualByteSize: 3 * 1024 * 1024)
         fs.seed(url: hugeFileURL, data: Data("# Tiny header".utf8), virtualByteSize: UInt64(DocumentLoader.maxAllowedFileBytes + 1))
 
-        let lines10k = (0..<10_000).map { "line \($0) (val + \($0))" }.joined(separator: "\n")
-        let snap10k = DocumentSession(text: lines10k).snapshot
-        let topology = try #require(SearchDiffAndBracketEngine.scanTopology(in: snap10k).completedValue)
-        let lines20kWithNewline = (0..<20_000).map { "Line \($0) plain markdown text" }.joined(separator: "\n") + "\n"
-        let gutter10k = LineNumberGutterProjection.evaluate(text: lines10k, caretLocation: 100, fontSizePoints: 13)
+        let lines = (0..<200).map { "line \($0) (val + \($0))" }.joined(separator: "\n")
+        let topology = try #require(SearchDiffAndBracketEngine.scanTopology(in: DocumentSession(text: lines).snapshot).completedValue)
+        let gutter = LineNumberGutterProjection.evaluate(text: lines, caretLocation: 100, fontSizePoints: 13)
 
         let tempRec = FileManager.default.temporaryDirectory.appendingPathComponent("SwiftEditP8-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tempRec) }
 
-        // WHEN measuring cached bracket caret resolution, large-doc typing latency, gutter lineCount, PreviewThumbnailCache, and openFileAsync
-        let tCaretStart = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        // WHEN resolving the active bracket pair and opening the oversize and large files
         let resolvedActive = SearchDiffAndBracketEngine.resolveActivePair(in: topology, caretLocation: 10)
-        let caretMs = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - tCaretStart) / 1_000_000.0
-
-        let (typeMs, readsAfterHugeAttempt, bannerAfterHuge, openedBigTitle, cachedBeforeHide, cachedAfterHide) = await Self.runP8WorkbenchScenario(
-            lines20kWithNewline: lines20kWithNewline,
+        let outcome = await Self.runP8WorkbenchScenario(
             scope: scope,
             hugeFileURL: hugeFileURL,
             bigFileURL: bigFileURL,
@@ -182,27 +177,32 @@ struct PerformanceCachingAndSecurityLintTests {
             fs: fs
         )
 
-        // THEN caret lookup & 20kL typing finish within 16 ms, oversize reads 0 bytes, >=2MiB opens async, and hide evicts thumbnails
+        // THEN oversize reads 0 bytes, >= 2 MiB opens, and hiding the panes evicts thumbnails
         #expect(resolvedActive?.openSymbol == "(")
-        #expect(caretMs < 16.0)
-        #expect(typeMs < 50.0)
-        #expect(gutter10k.lineCount == 10_000)
-        #expect(readsAfterHugeAttempt == 0)
-        #expect(bannerAfterHuge.localizedCaseInsensitiveContains("Open failed"))
-        #expect(openedBigTitle == "large.md")
-        #expect(cachedBeforeHide == true)
-        #expect(cachedAfterHide == false)
+        #expect(gutter.lineCount == 200)
+        #expect(outcome.readsAfterHugeAttempt == 0)
+        #expect(outcome.bannerAfterHuge.localizedCaseInsensitiveContains("Open failed"))
+        #expect(outcome.openedBigTitle == "large.md")
+        #expect(outcome.cachedBeforeHide == true)
+        #expect(outcome.cachedAfterHide == false)
+    }
+
+    private struct P8Outcome: Sendable {
+        let readsAfterHugeAttempt: Int
+        let bannerAfterHuge: String
+        let openedBigTitle: String
+        let cachedBeforeHide: Bool
+        let cachedAfterHide: Bool
     }
 
     @MainActor
     private static func runP8WorkbenchScenario(
-        lines20kWithNewline: String,
         scope: URL,
         hugeFileURL: URL,
         bigFileURL: URL,
         tempRec: URL,
         fs: OversizeGateSpyFileSystem
-    ) async -> (Double, Int, String, String, Bool, Bool) {
+    ) async -> P8Outcome {
         let model = SwiftEditWorkbenchModel(
             preferencesStore: InMemoryKeyValueStore(),
             recentFilesStore: InMemoryKeyValueStore(),
@@ -210,9 +210,6 @@ struct PerformanceCachingAndSecurityLintTests {
             fileSystem: fs
         )
         model.newUntitledTab()
-        let tTypeStart = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-        model.handleEditorTextChanged(lines20kWithNewline)
-        let typeMs = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - tTypeStart) / 1_000_000.0
 
         await model.openFileAsync(at: hugeFileURL, withinScope: scope)
         let readsAfterHugeAttempt = fs.readCallCount
@@ -229,7 +226,10 @@ struct PerformanceCachingAndSecurityLintTests {
         model.showDiffPane = true
         model.toggleDiffPane()
         let cachedAfterHide = PreviewThumbnailCache.shared.image(forKey: "thumb-1") != nil
-        return (typeMs, readsAfterHugeAttempt, bannerAfterHuge, openedBigTitle, cachedBeforeHide, cachedAfterHide)
+        return P8Outcome(
+            readsAfterHugeAttempt: readsAfterHugeAttempt, bannerAfterHuge: bannerAfterHuge,
+            openedBigTitle: openedBigTitle, cachedBeforeHide: cachedBeforeHide, cachedAfterHide: cachedAfterHide
+        )
     }
 
     @Test("N11 [Security]: 5kL and 20kL Markdown documents preserve .unsafeLinkScheme & .unsafeImagePath errors, and stale async revisions are discarded")
@@ -287,7 +287,7 @@ struct PerformanceCachingAndSecurityLintTests {
         let fileA = scope.appendingPathComponent("largeA.md")
         let fileB = scope.appendingPathComponent("short.md")
         let fs = SuspendingLargeFileSystem(blockingURL: fileA)
-        fs.seed(url: fileA, data: Data(String(repeating: "Large line content A\n", count: 120_000).utf8))
+        fs.seed(url: fileA, data: Data("Large line content A\n".utf8), virtualByteSize: 3 * 1024 * 1024)
         fs.seed(url: fileB, data: Data("# Short B".utf8))
 
         let tempRec = FileManager.default.temporaryDirectory.appendingPathComponent("SwiftEditN7-\(UUID().uuidString)", isDirectory: true)
@@ -333,6 +333,7 @@ struct PerformanceCachingAndSecurityLintTests {
         return (model.activeTabTitle, String(model.activeDocumentSession?.text.prefix(32) ?? ""))
     }
 
+    // CI: functional assertions. Local only (HeavyDocumentAndTimingTests): the < 500 ms budgets.
     @Test("P9 [Perf Pass 1]: Linear applyTextEdits (5k edits + emoji), packed-arena MyersDiff (4k lines), and streaming goToLine")
     func p9Pass1LinearBatchEditsMyersArenaAndStreamingGoToLine() throws {
         // GIVEN a 5,000-line document with surrogate-pair emoji and 5,000 non-overlapping replaceAll edits
@@ -341,12 +342,8 @@ struct PerformanceCachingAndSecurityLintTests {
         var session = DocumentSession(text: initialText)
         let snap = session.snapshot
 
-        let tSearchStart = DispatchTime.now().uptimeNanoseconds
         let edits = try #require(DocumentSearchEngine.replaceAll(query: "alpha", with: "OMEGA", in: snap).completedValue)
-        let tApplyStart = DispatchTime.now().uptimeNanoseconds
         _ = try session.applyTextEdits(edits, expectedRevision: snap.revision)
-        let applyMs = Double(DispatchTime.now().uptimeNanoseconds - tApplyStart) / 1_000_000.0
-        let searchMs = Double(tApplyStart - tSearchStart) / 1_000_000.0
 
         // AND surrogate-pair splitting range must still fail closed
         let emojiSnap = DocumentSession(text: "A🚀B")
@@ -363,39 +360,31 @@ struct PerformanceCachingAndSecurityLintTests {
         }
         let lhsSnap = DocumentSession(text: lhsLines.joined(separator: "\n")).snapshot
         let rhsSnap = DocumentSession(text: rhsLines.joined(separator: "\n")).snapshot
-        let tDiffStart = DispatchTime.now().uptimeNanoseconds
         let diffResult = try #require(SearchDiffAndBracketEngine.computeMyersDiff(lhs: lhsSnap, rhs: rhsSnap).completedValue)
-        let diffMs = Double(DispatchTime.now().uptimeNanoseconds - tDiffStart) / 1_000_000.0
 
         // AND streaming goToLine resolves exact UTF-16 range for line 100
         let line100 = try #require(DocumentSearchEngine.goToLine(100, in: snap))
 
         #expect(edits.count == lineCount)
         #expect(session.text.contains("row 4999 🚀 OMEGA token"))
-        #expect(searchMs < 500.0)
-        #expect(applyMs < 500.0)
         #expect(diffResult.hasDifferences == true)
         #expect(diffResult.hunks.filter { $0.kind == .inserted }.count == 200)
         #expect(diffResult.hunks.filter { $0.kind == .removed }.count == 200)
-        #expect(diffMs < 500.0)
         #expect(line100.length == "row 99 🚀 alpha token".utf16.count)
     }
 
+    // CI: functional assertions. Local only (HeavyDocumentAndTimingTests): the < 500 ms budgets.
     @Test("P10 [Perf Pass 2]: O(B) preview ordinals, O(L) adversarial inline scan, O(N+K) QuickFix, and single-read image thumbnail")
     func p10Pass2MarkdownLinearEnginesAndSingleReadImage() throws {
         // GIVEN 2,000 ordered list items
         let orderedMD = (1...2_000).map { "\($0). Item \($0)" }.joined(separator: "\n")
-        let tPrevStart = DispatchTime.now().uptimeNanoseconds
         let previewDoc = try #require(MarkdownPreviewProjector.project(snapshot: DocumentSession(text: orderedMD).snapshot, showPreview: true))
-        let prevMs = Double(DispatchTime.now().uptimeNanoseconds - tPrevStart) / 1_000_000.0
 
         // AND adversarial unmatched delimiter lines (would go O(L^2) without linear guards)
         let hostileLine = String(repeating: "[", count: 1_500) + String(repeating: "**", count: 500) + " end"
         let hostileSnap = DocumentSession(text: hostileLine + "\n" + hostileLine).snapshot
-        let tHostileStart = DispatchTime.now().uptimeNanoseconds
         _ = MarkdownSyntaxHighlighter.spans(snapshot: hostileSnap, visibleRange: TextRange(location: 0, length: hostileSnap.text.utf16.count))
         let hostileLint = MarkdownLintAndFormatEngine.lint(snapshot: hostileSnap, profile: .allConstructs).completedValue
-        let hostileMs = Double(DispatchTime.now().uptimeNanoseconds - tHostileStart) / 1_000_000.0
 
         // AND single-read PreviewResourceAndLinkGate.admitAndLoadThumbnail
         let scope = URL(fileURLWithPath: "/tmp/ws-p10")
@@ -414,9 +403,7 @@ struct PerformanceCachingAndSecurityLintTests {
         #expect(previewDoc.blocks.count == 2_000)
         #expect(previewDoc.orderedOrdinals.first == 1)
         #expect(previewDoc.orderedOrdinals.last == 2_000)
-        #expect(prevMs < 500.0)
         #expect(hostileLint != nil)
-        #expect(hostileMs < 500.0)
         if case .admitted = admission {} else { Issue.record("Expected admitted image") }
         #expect(thumb != nil)
         #expect(spyFS.readCallCount == 1)

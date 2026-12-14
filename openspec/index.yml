@@ -4,6 +4,18 @@
 always_read:
   - "openspec/Constitution.md"
 specs:
+  - id: "046-application-diagnostics-logging"
+    status: "draft"
+    date: "2026-12-14"
+    capabilities: ["application-diagnostics-logging"]
+    path: "openspec/changes/046-application-diagnostics-logging"
+    summary: "File-only diagnostics via swift-log and CocoaLumberjack, closed Core port, main events, Show Log Files"
+  - id: "045-durable-release-pipeline-timing-fitness-and-parity"
+    status: "draft"
+    date: "2026-12-11"
+    capabilities: ["release-pipeline-and-test-gating"]
+    path: "openspec/changes/045-durable-release-pipeline-timing-fitness-and-parity"
+    summary: "Lean serial CI tests in test.yml and release.yml; heavy-file and timing coverage local-only"
   - id: "044-snippet-manager-redesign-new-snippet-and-guided-variables"
     status: "implemented"
     date: "2026-12-11"

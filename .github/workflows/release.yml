@@ -27,8 +27,11 @@ jobs:
           key: ${{ runner.os }}-spm-${{ hashFiles('Package.resolved', 'Package.swift') }}-${{ hashFiles('Sources/**', 'Tests/**') }}
           restore-keys: |
             ${{ runner.os }}-spm-${{ hashFiles('Package.resolved', 'Package.swift') }}-
+            ${{ runner.os }}-spm-
 
-      - name: Run functional tests (skip E2E UI & timing stress)
+      # Same lean serial pass as test.yml: no UI E2E, timing budgets or heavy documents.
+      - name: Run lean SwiftPM tests
+        timeout-minutes: 10
         env:
           SWIFTEDIT_RELEASE_PIPELINE: "1"
         run: swift test --no-parallel

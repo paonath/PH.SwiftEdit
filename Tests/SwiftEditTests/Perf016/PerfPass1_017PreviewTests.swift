@@ -7,8 +7,11 @@ import Testing
 @MainActor
 struct PerfPass1_017PreviewTests {
 
-    private static func openLarge() -> (SwiftEditWorkbenchModel, URL) {
-        let (model, dir) = YAMLWorkbenchHarness.makeModel(opening: [("big.md", PerfBench016.markdown)])
+    /// About 150 KiB: above the 64 KiB background-projection threshold, far below a benchmark fixture.
+    private static let midSizeMarkdown = (0..<2_000).map { "## Heading \($0)\n\nEnough words to cross the background threshold.\n" }.joined()
+
+    private static func openPreview(_ markdown: String) -> (SwiftEditWorkbenchModel, URL) {
+        let (model, dir) = YAMLWorkbenchHarness.makeModel(opening: [("big.md", markdown)])
         model.toggleMarkdownPreview()
         return (model, dir)
     }
@@ -16,7 +19,7 @@ struct PerfPass1_017PreviewTests {
     @Test("P10 pass 1: keystrokes with the preview open no longer project the whole document on the main actor", .enabled(if: ReleasePipelineTestGate.shouldRunE2EUIAndStressTests))
     func p10PreviewProjectionLeavesMainActor() {
         // GIVEN a 20k-line Markdown tab with the preview open
-        let (model, dir) = Self.openLarge()
+        let (model, dir) = Self.openPreview(PerfBench016.markdown)
         defer { try? FileManager.default.removeItem(at: dir) }
         var text = model.activeDocumentSession!.text
         // WHEN the keystroke path runs with the legacy synchronous projection versus the workbench preview path
@@ -34,8 +37,8 @@ struct PerfPass1_017PreviewTests {
 
     @Test("N10 pass 1: the background projection equals the synchronous projection for the settled revision")
     func n10BackgroundProjectionMatchesSync() async {
-        // GIVEN a 20k-line tab with the preview open and one edit
-        let (model, dir) = Self.openLarge()
+        // GIVEN a tab above the background-projection threshold with the preview open and one edit
+        let (model, dir) = Self.openPreview(Self.midSizeMarkdown)
         defer { try? FileManager.default.removeItem(at: dir) }
         model.handleEditorTextChanged(model.activeDocumentSession!.text + "\n# Tail")
         // WHEN the pending projection settles

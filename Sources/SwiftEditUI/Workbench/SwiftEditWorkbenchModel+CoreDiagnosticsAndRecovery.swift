@@ -283,7 +283,7 @@ extension SwiftEditWorkbenchModel {
     }
 
     func restoreSessionRecoveryIfPresent() {
-        guard let manifest = try? deps.recoveryStore.loadManifest(), !manifest.tabs.isEmpty else {
+        guard let manifest = loadRecoveryManifestReportingFailure(), !manifest.tabs.isEmpty else {
             _ = try? deps.recoveryStore.purgeOrphanedSnapshots(keeping: Set(sessionsByID.keys))
             return
         }
@@ -342,6 +342,7 @@ extension SwiftEditWorkbenchModel {
             }
         }
         _ = try? deps.recoveryStore.purgeOrphanedSnapshots(keeping: Set(restoredTabs.map(\.id)))
+        deps.diagnostics.report(.recoveryRestoreCompleted, metadata: [.count: .count(restoredTabs.count)])
     }
 
     /// Persists `session-manifest.json` and eligible `<UUID>.recovery` snapshots while excluding empty/whitespace-only untitled tabs and unlinking cleared untitled snapshots (`REQ-002`, `DATA-005`, `DATA-006`, `SEC-011`).
@@ -444,6 +445,17 @@ extension SwiftEditWorkbenchModel {
             recentFiles = updated
         } else {
             recentFiles = deps.recentFilesStore.entries()
+        }
+    }
+}
+
+private extension SwiftEditWorkbenchModel {
+    func loadRecoveryManifestReportingFailure() -> SessionRecoveryManifest? {
+        do {
+            return try deps.recoveryStore.loadManifest()
+        } catch {
+            deps.diagnostics.report(.recoveryManifestUnreadable, metadata: [.error: .error(DiagnosticErrorCode(error))])
+            return nil
         }
     }
 }

@@ -142,16 +142,19 @@ The installer verifies the SHA-256 checksum before replacing `/Applications/Swif
 - The only network requests are user-initiated update checks and downloads from allowlisted GitHub HTTPS URLs (`api.github.com` / `github.com`), verified with SHA-256 before installation.
 - The embedded terminal (`Cmd+J`) runs your local login shell inside an in-app PTY and terminates its process group cleanly when closed.
 - Bundled OpenDyslexic fonts are SHA-256 verified before process-scoped registration.
+- Diagnostic logs stay on your Mac, in your `~/Library/Logs` folder (open them with **Help → Show Log Files**). They record events, document kinds, and error codes, never file names, paths, or contents. Files rotate daily or at 5 MB, keeping at most 7 files and 30 MB.
 
 ## Building from Source
 
 ```bash
 git clone https://github.com/paonath/PH.SwiftEdit.git
 cd PH.SwiftEdit
-swift test --parallel
+swift test --no-parallel
 ./Scripts/build-app.sh --configuration Release --clean --derived-data .tmp/DerivedData
 open build/$(plutil -extract version raw -o - version.json)/SwiftEdit.app
 ```
+
+`swift test --no-parallel` is the full run, including UI windows, timing budgets and heavy documents: run it before merging or tagging. GitHub runs only the lean suite (`SWIFTEDIT_RELEASE_PIPELINE=1`).
 
 Release builds apply `-Osize`, whole-module compilation, ThinLTO, dead-code stripping, and symbol stripping to keep `SwiftEdit.app` compact (~6.3 MB). Pushing a version tag builds `PH.SwiftEdit-<tag>-macOS-arm64.zip` and publishes it with its checksum through `.github/workflows/release.yml`.
 

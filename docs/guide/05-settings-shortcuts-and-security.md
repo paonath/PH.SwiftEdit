@@ -111,6 +111,7 @@ SwiftEdit provides two interactive ways to browse and execute shortcuts:
 - **Snippet Confinement & Input Bounds**: `~/.SwiftEdit/snippets` enforces `0700` directory permissions, single-segment kebab-case filenames, canonical symlink confinement, `8 KiB` `0x00` binary quarantine, `1 MiB` file cap, Trash-only deletion, `^[A-Za-z_][A-Za-z0-9_-]{0,63}$` variable identifier validation (`<= 128` variables), linear non-recursive `{{var}}` rendering, and strict scoping of **Insert Variable Here…** exclusively to confined writable `.md` files inside `~/.SwiftEdit/snippets`.
 - **Dictation Isolation**: **Start Dictation Here** operates strictly on writable non-binary, non-tail-only editor buffers using standard macOS `startDictation:` dispatch with zero additional entitlements.
 - **Verified Bundled Fonts**: bundled OpenDyslexic font files are SHA-256 verified before process-scoped registration (`OpenDyslexicBundle`).
+- **Local Diagnostic Logs**: **Help → Show Log Files** opens `~/Library/Logs/PH.SwiftEdit`. Each line records a time, an event, a document kind (for example `markdown` or `dotfile`), and an error domain and code. File names, paths, and contents are never written, nothing is sent over the network, and files rotate daily or at 5 MB (at most 7 files, 30 MB).
 
 ---
 

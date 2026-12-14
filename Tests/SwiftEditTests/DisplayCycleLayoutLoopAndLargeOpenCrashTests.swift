@@ -194,68 +194,30 @@ struct DisplayCycleLayoutLoopAndLargeOpenCrashTests {
         #expect(emissions.count == 1)
     }
 
-    @Test("BUG-HANG-02: LineNumberGutterView fallback with 100,000 lines caps rendered rows to <= 128 and lays out in < 80ms")
-    func gutterFallbackWith100kLinesStaysBoundedAndFast() {
-        _ = NSApplication.shared
+    // CI: row cap. Local only (HeavyDocumentAndTimingTests): view mount and layout timing.
+    @Test("BUG-HANG-02: LineNumberGutterView fallback with 100,000 lines caps rendered rows to <= 128")
+    func gutterFallbackWith100kLinesStaysBounded() {
         let range = LineNumberGutterView.fallbackLineRange(lineCount: 100_000, activeLine: 50_000)
         #expect(range.count == LineNumberGutterView.maxFallbackRenderedLines)
         #expect(range.contains(50_000))
 
         let smallRange = LineNumberGutterView.fallbackLineRange(lineCount: 12, activeLine: 4)
         #expect(smallRange == 1...12)
-
-        let palette = PurpleThemePalette.resolve(appearance: .light, systemPrefersDark: false)
-        let projection = LineNumberGutterProjection(lineCount: 100_000, activeLine: 50_000, fontSizePoints: 18.2)
-        let store = GutterViewportStore(metrics: GutterViewportMetrics(scrollOffsetY: 12_000, visibleLines: []))
-        store.updateIfChanged(GutterViewportMetrics(scrollOffsetY: 12_000, visibleLines: []))
-
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 80, height: 900),
-            styleMask: [.titled],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        defer {
-            window.contentView = nil
-            window.close()
-        }
-
-        let start = ContinuousClock.now
-        let hosting = NSHostingView(
-            rootView: LineNumberGutterView(
-                projection: projection,
-                palette: palette,
-                viewportStore: store,
-                width: 68
-            )
-        )
-        hosting.frame = NSRect(x: 0, y: 0, width: 80, height: 900)
-        window.contentView = hosting
-        hosting.layoutSubtreeIfNeeded()
-        window.displayIfNeeded()
-        let elapsed = ContinuousClock.now - start
-
-        #expect(elapsed < .milliseconds(100), "100k-line gutter fallback stalled main thread for \(elapsed)")
-        #expect(Self.containsViewTypeName(substring: "HostingScrollView", in: hosting, withinMaxWidth: 100) == false)
     }
 
-    @Test("BUG-HANG-03: Repeated activeEnrichedStatusBarMetrics reads on a 550 KiB Markdown file complete in < 50ms via revision caching and fast word counting")
-    func enrichedStatusBarMetricsOnLargeMarkdownIsFastAndCached() throws {
+    // CI: word-count parity and a small document. Local only: the 550 KiB file and its timing.
+    @Test("BUG-HANG-03: Enriched status-bar metrics count Markdown words with ASCII and accented parity")
+    func enrichedStatusBarMetricsCountMarkdownWords() throws {
         let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("status-perf-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("status-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        // Verify exact ASCII vs accented Unicode parity of countMarkdownWords
         #expect(EnrichedStatusBarMetrics.countMarkdownWords(in: "don't high-contrast 42 test") == 4)
         #expect(EnrichedStatusBarMetrics.countMarkdownWords(in: "città nell'aria — 100% veloce") == 4)
 
-        let mdURL = dir.appendingPathComponent("book.md")
-        let paragraph = "SwiftEdit renders GitHub-Flavored Markdown with high-contrast typography, città accented words, and zero-network security.\n"
-        let bigMarkdown = String(repeating: paragraph, count: 4_500)
-        try bigMarkdown.write(to: mdURL, atomically: true, encoding: .utf8)
-
+        let mdURL = dir.appendingPathComponent("note.md")
+        try "SwiftEdit renders città words.\n".write(to: mdURL, atomically: true, encoding: .utf8)
         let model = SwiftEditWorkbenchModel(
             preferencesStore: InMemoryKeyValueStore(),
             recentFilesStore: InMemoryKeyValueStore(),
@@ -264,16 +226,7 @@ struct DisplayCycleLayoutLoopAndLargeOpenCrashTests {
         )
         model.openFile(at: mdURL, withinScope: dir)
 
-        let start = ContinuousClock.now
-        var lastWords: Int?
-        for caret in 0..<50 {
-            model.handleSelectionChanged(SwiftEditCore.TextRange(location: caret * 10, length: 0))
-            lastWords = model.activeEnrichedStatusBarMetrics.markdownWordCount
-        }
-        let elapsed = ContinuousClock.now - start
-
-        #expect((lastWords ?? 0) > 50_000)
-        #expect(elapsed < .milliseconds(50), "50 status-bar metric reads stalled main thread for \(elapsed)")
+        #expect(model.activeEnrichedStatusBarMetrics.markdownWordCount == 4)
     }
 
     @Test("BUG-HANG-04: TextKit2ViewportHighlightApplier caps unlaid-out fallback viewport to <= 8,192 UTF-16 units instead of full docRange")
@@ -300,30 +253,27 @@ struct DisplayCycleLayoutLoopAndLargeOpenCrashTests {
         #expect(bounded.visEnd < totalUTF16)
     }
 
-    @Test("BUG-HANG-05: captureGutterViewportMetrics scrolled past y > 64 on a 30,000-line file halts at unlaid-out fragments in < 25ms instead of enumerating to EOF")
+    // CI: viewport cap on 2,000 lines. Local only (HeavyDocumentAndTimingTests): 30,000 lines and timing.
+    @Test("BUG-HANG-05: captureGutterViewportMetrics scrolled past y > 64 halts at the viewport boundary")
     func captureGutterViewportMetricsScrolledPast64HaltsAtViewportBoundary() {
         let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
         let textView = SwiftEditNSTextView(usingTextLayoutManager: true)
-        textView.frame = NSRect(x: 0, y: 0, width: 600, height: 40_000)
+        textView.frame = NSRect(x: 0, y: 0, width: 600, height: 4_000)
         textView.isVerticallyResizable = true
-        let text = (1...30_000).map { "line \($0) payload text" }.joined(separator: "\n")
+        let text = (1...2_000).map { "line \($0) payload text" }.joined(separator: "\n")
         textView.string = text
         scrollView.documentView = textView
-        let lineIndex = MarkdownLineIndex(text: text)
 
-        // Scroll past y = 64 without laying out the remaining 29,950 fragments
+        // Scroll past y = 64 without laying out the remaining fragments
         scrollView.contentView.scroll(to: NSPoint(x: 0, y: 500))
         scrollView.reflectScrolledClipView(scrollView.contentView)
 
-        let start = ContinuousClock.now
         let metrics = TextKit2EditorView.Coordinator.captureGutterViewportMetrics(
             in: scrollView,
             textView: textView,
-            cachedLineIndex: lineIndex
+            cachedLineIndex: MarkdownLineIndex(text: text)
         )
-        let elapsed = ContinuousClock.now - start
 
         #expect(metrics.visibleLines.count <= TextKit2EditorView.Coordinator.maxGutterLineMetrics)
-        #expect(elapsed < .milliseconds(25), "captureGutterViewportMetrics walked unlaid-out tail for \(elapsed)")
     }
 }
