@@ -38,6 +38,10 @@ enum CIGateFitness {
             file: "TransientBinaryInspectionTests.swift", test: "p3TransientBinaryInspectionMountsAndReleasesCleanly",
             reason: "Writes a 2 MiB binary to prove the 1 MiB read-only preview cap"
         ),
+        CIGateAllowance(
+            file: "PluginDiagnosticsTests.swift", test: "n1FloodThrottled",
+            reason: "Sends 10,000 short log messages and one of 64 KiB to prove the plugin log caps"
+        ),
     ]
 
     static func scanSource(content: String, filePath: String, allowlist: [CIGateAllowance] = []) -> [CIGateViolation] {

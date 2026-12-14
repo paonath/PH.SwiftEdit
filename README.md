@@ -143,6 +143,7 @@ The installer verifies the SHA-256 checksum before replacing `/Applications/Swif
 - The embedded terminal (`Cmd+J`) runs your local login shell inside an in-app PTY and terminates its process group cleanly when closed.
 - Bundled OpenDyslexic fonts are SHA-256 verified before process-scoped registration.
 - Diagnostic logs stay on your Mac, in your `~/Library/Logs` folder (open them with **Help → Show Log Files**). They record events, document kinds, and error codes, never file names, paths, or contents. Files rotate daily or at 5 MB, keeping at most 7 files and 30 MB.
+- Plugin support is being built and is not available from the menus yet. A plugin runs in its own sandboxed process with no network access; its data is read and written by SwiftEdit, only inside the plugin's folder. The app log records plugin events and the plugin identifier; text written by a plugin goes only to `plugins/<id>.log` in the log folder (at most 3 files of 1 MB).
 
 ## Building from Source
 

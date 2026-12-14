@@ -33,12 +33,24 @@ public struct EntitlementViolation: Equatable, Sendable {
 ///
 /// Security invariants:
 /// - `com.apple.security.app-sandbox` MUST be explicitly `true` on both macOS and iOS (`SEC-001`).
+/// - Only the plugin helper profile may carry `cs.disable-library-validation` and one read-only home exception, limited to the plugins folder.
 /// - On macOS, only user-selected read-write, app-scoped bookmark, and outbound `network.client` (strictly for manual GitHub Releases HTTPS check) keys are allowlisted; `network.server`, `files.all`, `temporary-exception`, or library-validation-relaxation keys are rejected fail-closed (`SEC-001`, `SEC-004`, `SEC-008`).
 public enum EntitlementsFitnessValidator {
     public enum TargetPlatform: String, Sendable {
         case macOS
         case iOS
+        /// `SwiftEditPluginHost`: App Sandbox is mandatory and library validation may be relaxed (`SEC-001`).
+        case macOSPluginHelper
     }
+
+    private static let helperReadOnlyExceptionKey = "com.apple.security.temporary-exception.files.home-relative-path.read-only"
+    private static let helperReadOnlyPaths = ["/.SwiftEdit/plugins/"]
+
+    public static let allowedPluginHelperEntitlements: Set<String> = [
+        "com.apple.security.app-sandbox",
+        "com.apple.security.cs.disable-library-validation",
+        helperReadOnlyExceptionKey,
+    ]
 
     public static let allowedMacOSEntitlements: Set<String> = [
         "com.apple.security.app-sandbox",
@@ -58,14 +70,23 @@ public enum EntitlementsFitnessValidator {
         }
 
         var violations: [EntitlementViolation] = []
-        if platform == .iOS, (dict["com.apple.security.app-sandbox"] as? Bool) != true {
+        if platform != .macOS, (dict["com.apple.security.app-sandbox"] as? Bool) != true {
             violations.append(EntitlementViolation(
                 key: "com.apple.security.app-sandbox",
-                reason: "App Sandbox must be enabled on iOS (SEC-001)"
+                reason: "App Sandbox must be enabled on \(platform.rawValue) (SEC-001)"
             ))
         }
 
-        let allowedKeys = (platform == .macOS) ? allowedMacOSEntitlements : allowedIOSEntitlements
+        if platform == .macOSPluginHelper,
+           let exception = dict[helperReadOnlyExceptionKey],
+           (exception as? [String]) != helperReadOnlyPaths {
+            violations.append(EntitlementViolation(
+                key: helperReadOnlyExceptionKey,
+                reason: "The plugin helper read-only exception is limited to the plugins folder (SEC-001)"
+            ))
+        }
+
+        let allowedKeys = allowedEntitlements(for: platform)
         for key in dict.keys where !allowedKeys.contains(key) {
             violations.append(EntitlementViolation(
                 key: key,
@@ -74,6 +95,14 @@ public enum EntitlementsFitnessValidator {
         }
 
         return violations.sorted { $0.key < $1.key }
+    }
+
+    private static func allowedEntitlements(for platform: TargetPlatform) -> Set<String> {
+        switch platform {
+        case .macOS: allowedMacOSEntitlements
+        case .iOS: allowedIOSEntitlements
+        case .macOSPluginHelper: allowedPluginHelperEntitlements
+        }
     }
 
     /// Verifies that `Contents.json` inside `appiconsetURL` exists and every referenced PNG slot resolves on disk with `expectedPNGCount` unique PNG files (`AR-001`, `UI-001`, `TEST-007`).

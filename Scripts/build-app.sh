@@ -209,6 +209,11 @@ stage_built_product() {
     mkdir -p "$stage_dir"
     rm -rf -- "${staged_app:?}"
     ditto "${target_dir}/${product_name}" "$staged_app"
+    verify_plugin_helper "$staged_app"
+    if [[ "$configuration" == "Release" && -e "$staged_app/Contents/Helpers/libSwiftEditPluginFixture.dylib" ]]; then
+        printf 'Error: the test fixture plugin must not ship in a Release bundle\n' >&2
+        exit 1
+    fi
 
     # Symbols live in a dSYM beside (never inside) the app so the bundle stays compact yet debuggable.
     local source_dsym="${target_dir}/${product_name}.dSYM"
@@ -218,6 +223,16 @@ stage_built_product() {
         ditto "$source_dsym" "$staged_dsym"
     fi
     printf '==> Build complete (%s): %s (%s)\n' "$configuration" "$staged_app" "$(du -sh "$staged_app" | awk '{print $1}')"
+}
+
+# The plugin helper must ship inside the bundle with its own sandbox signature.
+verify_plugin_helper() {
+    local helper="$1/Contents/Helpers/SwiftEditPluginHost"
+    if [[ ! -x "$helper" ]] || ! codesign --verify --strict "$helper" \
+        || ! codesign -d --entitlements - "$helper" 2>/dev/null | grep -q 'com.apple.security.app-sandbox'; then
+        printf 'Error: plugin helper missing or not signed with its sandbox entitlements: %s\n' "$helper" >&2
+        exit 1
+    fi
 }
 
 main() {

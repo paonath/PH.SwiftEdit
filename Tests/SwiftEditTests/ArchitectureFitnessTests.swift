@@ -47,7 +47,7 @@ struct ArchitectureFitnessTests {
         // THEN platforms, targets, external dependencies, UI bridge, and core imports satisfy AR-001..AR-006 & TEST-006
         #expect(summary.platforms == ["macos": "26.0", "ios": "26.0"])
         #expect(Set(summary.externalDependencies) == Set(["swift-markdown", "swiftterm", "swift-log", "cocoalumberjack"]))
-        #expect(Set(summary.targetNames) == Set(["SwiftEditCore", "SwiftEditUI", "SwiftEditTests"]))
+        #expect(Set(summary.targetNames).isSuperset(of: ["SwiftEditCore", "SwiftEditUI", "SwiftEditTests"]))
         #expect(summary.violations.isEmpty)
         #expect(SwiftEditUIBridge.activePlatform == .macOS)
         #expect(coreViolations.isEmpty)
@@ -100,5 +100,38 @@ struct ArchitectureFitnessTests {
 
         // THEN missing iOS 26 platform, unapproved alamofire, and SwiftEditCore -> SwiftEditUI cycle are all flagged
         #expect(summary.violations.count == 3)
+    }
+
+    @Test("P1: PackageManifestDumpValidator accepts the AR-001 plugin targets")
+    func p1DumpPackageValidatorAcceptsPluginTargets() throws {
+        let targets = [
+            "SwiftEditCore", "SwiftEditUI", "SwiftEditTests", "SwiftEditPluginProtocol",
+            "SwiftEditPluginCore", "SwiftEditPluginHost", "SwiftEditPluginFixture",
+        ]
+
+        let summary = try PackageManifestDumpValidator.validateDumpPackageJSON(Self.dumpJSON(targets: targets))
+
+        #expect(summary.violations.isEmpty)
+    }
+
+    @Test("N1: PackageManifestDumpValidator rejects a target outside the AR-001 allowlist")
+    func n1DumpPackageValidatorRejectsUnknownTarget() throws {
+        let data = Self.dumpJSON(targets: ["SwiftEditCore", "SwiftEditPluginHost", "SwiftEditRogueDaemon"])
+
+        let summary = try PackageManifestDumpValidator.validateDumpPackageJSON(data)
+
+        #expect(summary.violations.count == 1)
+        #expect(summary.violations.first?.reason.contains("SwiftEditRogueDaemon") == true)
+    }
+
+    private static func dumpJSON(targets: [String]) -> Data {
+        let entries = targets.map { #"{ "name": "\#($0)", "dependencies": [] }"# }.joined(separator: ",")
+        return Data("""
+        {
+          "platforms": [{ "platformName": "macos", "version": "26.0" }, { "platformName": "ios", "version": "26.0" }],
+          "dependencies": [],
+          "targets": [\(entries)]
+        }
+        """.utf8)
     }
 }

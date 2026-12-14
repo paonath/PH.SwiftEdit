@@ -21,6 +21,10 @@ final class RedactingLogFormatter: NSObject, DDLogFormatter, Sendable {
         let pairs = info.mergedMetadata.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
         let head = [time, info.event.level.rawValue.uppercased(), "[\(info.logger.label)]", logMessage.message]
         let line = (head + pairs).joined(separator: " ")
-        return home.isEmpty ? line : line.replacingOccurrences(of: home, with: "~")
+        return Self.redactingHome(line, home: home)
+    }
+
+    static func redactingHome(_ line: String, home: String) -> String {
+        home.isEmpty ? line : line.replacingOccurrences(of: home, with: "~")
     }
 }
