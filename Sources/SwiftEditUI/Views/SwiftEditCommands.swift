@@ -36,6 +36,9 @@ public struct SwiftEditCommands: Commands {
         navigateMenu
         markdownMenu
         helpCommands
+        #if DEBUG
+        FixturePluginDebugMenu()
+        #endif
     }
 
     @CommandsBuilder

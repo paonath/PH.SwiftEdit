@@ -294,8 +294,18 @@ public struct PackageManifestSummary: Sendable, Equatable {
     }
 }
 
-/// Fail-closed `Decodable` evaluator for `swift package dump-package` JSON enforcing `.macOS(.v26)`, `.iOS(.v26)`, `swift-markdown` allowlisting, and inward `SwiftEditCore` dependency isolation (`TEST-006`, `SEC-012`).
+/// Fail-closed `Decodable` evaluator for `swift package dump-package` JSON enforcing `.macOS(.v26)`, `.iOS(.v26)`, the `AR-001` target allowlist, `swift-markdown` allowlisting, and inward `SwiftEditCore` dependency isolation (`TEST-006`, `SEC-012`).
 public enum PackageManifestDumpValidator {
+    private static let allowlistedTargets: Set<String> = [
+        "SwiftEditCore",
+        "SwiftEditUI",
+        "SwiftEditTests",
+        "SwiftEditPluginProtocol",
+        "SwiftEditPluginCore",
+        "SwiftEditPluginHost",
+        "SwiftEditPluginFixture",
+    ]
+
     private struct DumpPackagePayload: Decodable, Sendable {
         let platforms: [DumpPlatform]?
         let dependencies: [DumpDependency]?
@@ -382,6 +392,12 @@ public enum PackageManifestDumpValidator {
         var targetNames: [String] = []
         for target in payload.targets ?? [] {
             targetNames.append(target.name)
+            if !allowlistedTargets.contains(target.name) {
+                violations.append(ArchitectureFitnessViolation(
+                    filePath: "Package.swift",
+                    reason: "Target '\(target.name)' is outside the AR-001 target allowlist"
+                ))
+            }
             if target.name == "SwiftEditCore" {
                 manifestAuditCoreDependencies(target.dependencies ?? [], into: &violations)
             }

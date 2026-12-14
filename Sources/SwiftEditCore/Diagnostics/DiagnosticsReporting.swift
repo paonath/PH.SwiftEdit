@@ -18,16 +18,25 @@ public enum DiagnosticEvent: String, Sendable, CaseIterable {
     case logTailStopped = "logtail.stopped"
     case updateCheckCompleted = "update.check.completed"
     case logFilesRevealFailed = "logfiles.reveal.failed"
+    case pluginStarted = "plugin.started"
+    case pluginStopped = "plugin.stopped"
+    case pluginCrashed = "plugin.crashed"
+    case pluginRestarted = "plugin.restarted"
+    case pluginAutoDisabled = "plugin.autodisabled"
+    case pluginTimeout = "plugin.timeout"
+    case pluginProtocolError = "plugin.protocol.error"
+    case pluginLogDropped = "plugin.log.dropped"
 
     public var severity: DiagnosticSeverity {
         switch self {
         case .logTailStarted, .logTailStopped:
             return .debug
-        case .recoveryManifestUnreadable, .logFilesRevealFailed:
+        case .recoveryManifestUnreadable, .logFilesRevealFailed, .pluginTimeout, .pluginProtocolError, .pluginLogDropped:
             return .warning
-        case .documentOpenFailed, .documentSaveFailed:
+        case .documentOpenFailed, .documentSaveFailed, .pluginCrashed, .pluginAutoDisabled:
             return .error
-        case .appLaunched, .documentOpened, .documentSaved, .recoveryRestoreCompleted, .updateCheckCompleted:
+        case .appLaunched, .documentOpened, .documentSaved, .recoveryRestoreCompleted, .updateCheckCompleted,
+             .pluginStarted, .pluginStopped, .pluginRestarted:
             return .info
         }
     }
@@ -35,7 +44,17 @@ public enum DiagnosticEvent: String, Sendable, CaseIterable {
 
 /// Closed set of metadata keys.
 public enum DiagnosticKey: String, Sendable {
-    case count, kind, outcome, error, version
+    case count, kind, outcome, error, version, plugin
+}
+
+/// A plugin identifier: `[a-z0-9.-]{3,64}`, not starting with a dot, so it cannot carry a path.
+public struct DiagnosticPluginID: Sendable, Equatable, CustomStringConvertible {
+    public let description: String
+
+    public init?(_ text: String) {
+        guard text.wholeMatch(of: /[a-z0-9\-][a-z0-9.\-]{2,63}/) != nil else { return nil }
+        description = text
+    }
 }
 
 /// Coarse document category: the only file-derived information that may be logged (`SEC-006`).
@@ -99,6 +118,7 @@ public enum DiagnosticValue: Sendable, Equatable, CustomStringConvertible {
     case outcome(DiagnosticUpdateOutcome)
     case error(DiagnosticErrorCode)
     case version(DiagnosticVersion)
+    case plugin(DiagnosticPluginID)
 
     public var description: String {
         switch self {
@@ -107,6 +127,7 @@ public enum DiagnosticValue: Sendable, Equatable, CustomStringConvertible {
         case .outcome(let outcome): return outcome.rawValue
         case .error(let code): return code.description
         case .version(let version): return version.description
+        case .plugin(let plugin): return plugin.description
         }
     }
 }

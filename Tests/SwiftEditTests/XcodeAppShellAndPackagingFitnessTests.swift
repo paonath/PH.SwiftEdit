@@ -96,4 +96,58 @@ struct XcodeAppShellAndPackagingFitnessTests {
         #expect(iosViolations.contains { $0.key == "com.apple.security.app-sandbox" })
         #expect(iosViolations.contains { $0.key == "com.apple.security.network.client" })
     }
+
+    private static let helperExceptionKey = "com.apple.security.temporary-exception.files.home-relative-path.read-only"
+
+    private static func violations(
+        of entitlements: [String: Any],
+        platform: EntitlementsFitnessValidator.TargetPlatform
+    ) throws -> [String] {
+        let data = try PropertyListSerialization.data(fromPropertyList: entitlements, format: .xml, options: 0)
+        return try EntitlementsFitnessValidator.validate(plistData: data, platform: platform).map(\.key)
+    }
+
+    private static var compliantHelper: [String: Any] {
+        [
+            "com.apple.security.app-sandbox": true,
+            "com.apple.security.cs.disable-library-validation": true,
+            helperExceptionKey: ["/.SwiftEdit/plugins/"],
+        ]
+    }
+
+    @Test("P1: the plugin helper profile accepts sandbox, library-validation exception and the plugins read-only path")
+    func p1PluginHelperEntitlementsAccepted() throws {
+        let shipped = RepoRootLocator.rootURL.appendingPathComponent("XcodeApp/PH.SwiftEdit.PluginHost.entitlements")
+
+        #expect(try Self.violations(of: Self.compliantHelper, platform: .macOSPluginHelper).isEmpty)
+        #expect(try EntitlementsFitnessValidator.validate(plistData: Data(contentsOf: shipped), platform: .macOSPluginHelper).isEmpty)
+    }
+
+    @Test("N1 [Security]: library-validation relaxation on the app and a helper without app-sandbox are rejected")
+    func n1RelaxationOnAppAndUnsandboxedHelperRejected() throws {
+        let app: [String: Any] = [
+            "com.apple.security.app-sandbox": true,
+            "com.apple.security.cs.disable-library-validation": true,
+        ]
+        var helper = Self.compliantHelper
+        helper["com.apple.security.app-sandbox"] = nil
+
+        #expect(try Self.violations(of: app, platform: .macOS) == ["com.apple.security.cs.disable-library-validation"])
+        #expect(try Self.violations(of: helper, platform: .macOSPluginHelper) == ["com.apple.security.app-sandbox"])
+    }
+
+    @Test(
+        "N1 [Security]: the helper profile rejects a wider read-only exception and any network entitlement",
+        arguments: [["/"], ["/.SwiftEdit/"], ["/.SwiftEdit/plugins/", "/Documents/"]]
+    )
+    func n1WiderHelperExceptionOrNetworkRejected(paths: [String]) throws {
+        var helper = Self.compliantHelper
+        helper[Self.helperExceptionKey] = paths
+        helper["com.apple.security.network.client"] = true
+
+        #expect(try Self.violations(of: helper, platform: .macOSPluginHelper) == [
+            "com.apple.security.network.client",
+            Self.helperExceptionKey,
+        ])
+    }
 }
