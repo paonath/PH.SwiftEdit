@@ -21,7 +21,7 @@ struct PluginSandboxStage {
     let helperURL: URL
     let libraryURL: URL
 
-    static func make(signingLibrary: Bool = true) throws -> PluginSandboxStage {
+    static func make(signingLibrary: Bool = true, exportingEntryPoint: Bool = true) throws -> PluginSandboxStage {
         let products = Bundle(for: PluginProductsToken.self).bundleURL.deletingLastPathComponent()
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("swiftedit-plugin-\(UUID().uuidString)")
         let folder = root.appendingPathComponent("plugins/it.ph.fixture")
@@ -33,6 +33,9 @@ struct PluginSandboxStage {
         )
         try FileManager.default.copyItem(at: products.appendingPathComponent("SwiftEditPluginHost"), to: stage.helperURL)
         try FileManager.default.copyItem(at: products.appendingPathComponent("libSwiftEditPluginFixture.dylib"), to: stage.libraryURL)
+        if !exportingEntryPoint {
+            try buildLibraryWithoutEntryPoint(at: stage.libraryURL)
+        }
         let entitlements = RepoRootLocator.rootURL.appendingPathComponent("XcodeApp/PH.SwiftEdit.PluginHost.entitlements")
         try codesign(["-f", "-s", "-", "--options", "runtime", "--entitlements", entitlements.path, stage.helperURL.path])
         try codesign(signingLibrary ? ["-f", "-s", "-", stage.libraryURL.path] : ["--remove-signature", stage.libraryURL.path])
@@ -43,15 +46,25 @@ struct PluginSandboxStage {
         try? FileManager.default.removeItem(at: root)
     }
 
+    private static func buildLibraryWithoutEntryPoint(at url: URL) throws {
+        let source = url.deletingLastPathComponent().appendingPathComponent("empty.c")
+        try Data("int swiftedit_unrelated(void) { return 0; }\n".utf8).write(to: source)
+        try run("/usr/bin/xcrun", ["clang", "-dynamiclib", "-o", url.path, source.path])
+    }
+
     private static func codesign(_ arguments: [String]) throws {
+        try run("/usr/bin/codesign", arguments)
+    }
+
+    private static func run(_ tool: String, _ arguments: [String]) throws {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        process.executableURL = URL(fileURLWithPath: tool)
         process.arguments = arguments
         process.standardError = Pipe()
         try process.run()
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
-            throw PluginHarnessError(description: "codesign failed with \(process.terminationStatus)")
+            throw PluginHarnessError(description: "\(tool) failed with \(process.terminationStatus)")
         }
     }
 }

@@ -11,6 +11,8 @@ public enum PluginFrameError: Error, Equatable, Sendable {
 /// `Content-Length: N`, blank line, UTF-8 JSON body.
 public enum PluginFrameCodec {
     public static let maximumBodyByteCount = 4 * 1024 * 1024
+    /// `PluginValue` decodes recursively: deeper JSON would overflow the stack of the receiving process.
+    public static let maximumNestingDepth = 64
 
     public static func encode(_ message: PluginMessage) throws(PluginFrameError) -> Data {
         guard let body = try? JSONEncoder().encode(message) else { throw .malformedMessage }
@@ -48,8 +50,34 @@ public struct PluginFrameDecoder: Sendable {
         let body = Data(buffer[separator.upperBound..<end])
         buffer = Data(buffer[end...])
         guard String(data: body, encoding: .utf8) != nil else { throw .invalidEncoding }
-        guard let message = try? JSONDecoder().decode(PluginMessage.self, from: body) else { throw .malformedMessage }
+        guard Self.isWithinNestingLimit(body),
+              let message = try? JSONDecoder().decode(PluginMessage.self, from: body) else {
+            throw .malformedMessage
+        }
         return message
+    }
+
+    /// Counts open brackets outside strings, without recursing.
+    private static func isWithinNestingLimit(_ body: Data) -> Bool {
+        var depth = 0
+        var isInString = false
+        var isEscaped = false
+        for byte in body {
+            if isInString {
+                isInString = isEscaped || byte != UInt8(ascii: "\"")
+                isEscaped = !isEscaped && byte == UInt8(ascii: "\\")
+                continue
+            }
+            switch byte {
+            case UInt8(ascii: "\""): isInString = true
+            case UInt8(ascii: "["), UInt8(ascii: "{"):
+                depth += 1
+                if depth > PluginFrameCodec.maximumNestingDepth { return false }
+            case UInt8(ascii: "]"), UInt8(ascii: "}"): depth -= 1
+            default: break
+            }
+        }
+        return true
     }
 
     private func bodyLength(header: Data) throws(PluginFrameError) -> Int {

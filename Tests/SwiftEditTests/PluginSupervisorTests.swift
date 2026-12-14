@@ -185,4 +185,38 @@ struct PluginSupervisorTests {
         try await eventually { harness.recorder.events.contains(.crashed(status: 9)) }
         #expect(harness.recorder.events == [.started, .protocolError, .crashed(status: 9)])
     }
+
+    @Test("N1 [Security]: at most eight host requests of a plugin run at once, the others are refused")
+    func n1HostRequestsAreBounded() async throws {
+        let gate = FakePluginClock()
+        let harness = Harness(.floodHost, services: { _, _ in
+            try await gate.sleep(for: .seconds(1))
+            return .null
+        })
+        let replies: @Sendable () -> [PluginMessage] = {
+            harness.launcher.processes[0].received.filter { (100..<120).contains($0.id ?? 0) }
+        }
+
+        _ = try await harness.supervisor.request("action.invoke")
+        try await eventually { gate.sleeperCount == 8 && replies().count == 12 }
+        gate.advance(by: .seconds(1))
+        try await eventually { replies().count == 20 }
+
+        #expect(replies().filter { $0.error?.code == .pluginError }.count == 12)
+    }
+
+    @Test("N1: a request that cannot be framed still leaves the idle stop armed")
+    func n1IdleStopAfterUnsendableRequest() async throws {
+        let harness = Harness(.answer)
+        let oversized = PluginValue.string(String(repeating: "a", count: 4 * 1024 * 1024))
+        _ = try await harness.supervisor.request("action.invoke")
+
+        await #expect(throws: PluginSupervisorError.protocolViolation) {
+            try await harness.supervisor.request("action.invoke", params: oversized)
+        }
+
+        try await eventually { harness.clock.sleeperCount == 1 }
+        harness.clock.advance(by: .seconds(121))
+        try await eventually { harness.recorder.events.contains(.stopped) }
+    }
 }

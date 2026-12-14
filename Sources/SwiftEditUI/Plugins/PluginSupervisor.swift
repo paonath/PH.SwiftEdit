@@ -11,6 +11,7 @@ public actor PluginSupervisor {
     static let maximumTimeout = Duration.seconds(30)
     private static let idleInterval = Duration.seconds(120)
     private static let grace = Duration.seconds(2)
+    private static let maximumHostRequests = 8
 
     /// One helper launch; `isStopping` separates a requested exit from a crash.
     private struct Session {
@@ -20,6 +21,7 @@ public actor PluginSupervisor {
         var stopEscalation: Task<Void, Never>?
         /// Escalations of timed-out requests; while any is active the helper counts as hung.
         var hung: [Int: Task<Void, Never>] = [:]
+        var activeHostRequests = 0
     }
 
     private struct PendingRequest {
@@ -68,9 +70,10 @@ public actor PluginSupervisor {
         timeout: Duration = PluginSupervisor.defaultTimeout
     ) async throws -> PluginValue {
         let session = try await runningSession()
+        // Also after a failure: the helper must not outlive its idle time.
+        defer { scheduleIdleStop() }
         let answer = try await exchangeRequest(method, params: params, session: session, timeout: min(timeout, Self.maximumTimeout))
         history.recordSuccess()
-        scheduleIdleStop()
         if let error = answer.error {
             throw error
         }
@@ -295,7 +298,14 @@ extension PluginSupervisor {
         }
     }
 
+    /// Requests beyond the limit are refused at once, so a flooding plugin cannot pile up work in the host.
     private func serveHostRequest(_ method: String, params: PluginValue, id: Int, session: Int) {
+        guard let state = sessions[session] else { return }
+        guard state.activeHostRequests < Self.maximumHostRequests else {
+            let refusal = PluginErrorPayload(code: .pluginError, message: "too many requests")
+            return transmit(PluginMessage(id: id, error: refusal), to: state.process)
+        }
+        sessions[session]?.activeHostRequests += 1
         let services = services
         Task {
             var reply = PluginMessage(id: id)
@@ -306,10 +316,14 @@ extension PluginSupervisor {
             } catch {
                 reply.error = PluginErrorPayload(code: .pluginError)
             }
-            if let process = sessions[session]?.process {
-                transmit(reply, to: process)
-            }
+            completeHostRequest(reply, session: session)
         }
+    }
+
+    private func completeHostRequest(_ reply: PluginMessage, session: Int) {
+        guard let process = sessions[session]?.process else { return }
+        sessions[session]?.activeHostRequests -= 1
+        transmit(reply, to: process)
     }
 
     private func transmit(_ message: PluginMessage, to process: any PluginProcess) {

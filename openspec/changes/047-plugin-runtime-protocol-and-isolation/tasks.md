@@ -58,4 +58,28 @@
 
 ## 9. Unit: ManualOperations
 
-- [ ] 9.1 [MANUAL] TASK-047-MANUAL: execute `manual-steps.md`, confirm a CI `test.yml` run on `macos-26` and confirm completion via qa
+- [x] 9.1 [MANUAL] TASK-047-MANUAL: execute `manual-steps.md`, confirm a CI `test.yml` run on `macos-26` and confirm completion via qa
+
+## 10. Unit: Convergence_FrameNestingDepth
+
+- [x] 10.1 [RED] [CONVERGENCE: contradicts] TASK-009-RED: a frame nested deeper than 64 levels SHALL be rejected with `malformedMessage` before JSON decoding, so a plugin cannot overflow the host stack (`paths: [N1] · tags: security · priority: critical`) [Const: API-005 (05-api-contracts/integration-and-events.md)]
+- [x] 10.2 [GREEN] TASK-009-GREEN: check the nesting depth in `PluginFrameCodec.swift`; verify path tests pass (`paths: [N1]`) [Const: API-005 (05-api-contracts/integration-and-events.md)]
+- [x] 10.3 [REFACTOR] TASK-009-REFACTOR: refactor; verify the full suite and fitness budgets stay green (`paths: [N1]`) [Const: API-005 (05-api-contracts/integration-and-events.md)]
+
+## 11. Unit: Convergence_BoundedQueues
+
+- [x] 11.1 [RED] [CONVERGENCE: partial] TASK-010-RED: helper output is read only on demand, unread input above 32 MiB stops the helper and at most 8 host requests run at once (`paths: [N1] · tags: security · priority: high`) [Const: SEC-004 (07-security-privacy/authn-authz-and-boundaries.md)]
+- [x] 11.2 [GREEN] TASK-010-GREEN: bound the queues in `PluginProcess.swift` and `PluginSupervisor.swift`; verify path tests pass (`paths: [N1]`) [Const: SEC-004 (07-security-privacy/authn-authz-and-boundaries.md)]
+- [x] 11.3 [REFACTOR] TASK-010-REFACTOR: refactor; verify the full suite and fitness budgets stay green (`paths: [N1]`) [Const: SEC-004 (07-security-privacy/authn-authz-and-boundaries.md)]
+
+## 12. Unit: Convergence_IdleStopAfterFailure
+
+- [x] 12.1 [RED] [CONVERGENCE: partial] TASK-011-RED: the idle stop is armed again after a request that fails before being sent (`paths: [N1] · priority: medium`) [Const: SEC-004 (07-security-privacy/authn-authz-and-boundaries.md)]
+- [x] 12.2 [GREEN] TASK-011-GREEN: re-arm the idle timer on every exit of `PluginSupervisor.request`; verify path tests pass (`paths: [N1]`) [Const: SEC-004 (07-security-privacy/authn-authz-and-boundaries.md)]
+- [x] 12.3 [REFACTOR] TASK-011-REFACTOR: refactor; verify the full suite and fitness budgets stay green (`paths: [N1]`) [Const: SEC-004 (07-security-privacy/authn-authz-and-boundaries.md)]
+
+## 13. Unit: Convergence_MissingEntryPointTest
+
+- [x] 13.1 [RED] [CONVERGENCE: missing] TASK-012-RED: cover the helper exit `entryPointMissing` for a signed library without the symbol (`paths: [N2] · tags: security · priority: low`) [Const: SEC-004 (07-security-privacy/authn-authz-and-boundaries.md)]
+- [x] 13.2 [GREEN] TASK-012-GREEN: the helper already exits with `entryPointMissing`; verify path tests pass without production changes (`paths: [N2]`) [Const: SEC-004 (07-security-privacy/authn-authz-and-boundaries.md)]
+- [x] 13.3 [REFACTOR] TASK-012-REFACTOR: refactor; verify the full suite and fitness budgets stay green (`paths: [N2]`) [Const: SEC-004 (07-security-privacy/authn-authz-and-boundaries.md)]

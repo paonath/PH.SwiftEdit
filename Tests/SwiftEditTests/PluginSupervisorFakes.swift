@@ -61,6 +61,8 @@ enum FakePluginBehaviour: Sendable {
     case hang
     case garbage
     case askHost
+    /// Sends 20 host requests at once, then answers.
+    case floodHost
     /// Never answers, not even `initialize`.
     case mute
 }
@@ -128,6 +130,9 @@ final class FakePluginProcess: PluginProcess {
         case .askHost:
             reply(PluginMessage(id: 90, method: "storage.list"))
             reply(PluginMessage(method: "log", params: ["level": "info", "message": "hello"]))
+            reply(PluginMessage(id: id, result: .null))
+        case .floodHost:
+            (100..<120).forEach { reply(PluginMessage(id: $0, method: "storage.list")) }
             reply(PluginMessage(id: id, result: .null))
         }
     }

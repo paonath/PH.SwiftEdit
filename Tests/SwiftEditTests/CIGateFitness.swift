@@ -42,6 +42,10 @@ enum CIGateFitness {
             file: "PluginDiagnosticsTests.swift", test: "n1FloodThrottled",
             reason: "Sends 10,000 short log messages and one of 64 KiB to prove the plugin log caps"
         ),
+        CIGateAllowance(
+            file: "PluginSupervisorTests.swift", test: "n1IdleStopAfterUnsendableRequest",
+            reason: "Builds a 4 MiB request to exceed the declared frame cap"
+        ),
     ]
 
     static func scanSource(content: String, filePath: String, allowlist: [CIGateAllowance] = []) -> [CIGateViolation] {

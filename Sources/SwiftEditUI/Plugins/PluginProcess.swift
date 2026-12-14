@@ -1,6 +1,7 @@
 #if os(macOS)
 import Darwin
 import Foundation
+import os
 
 /// Everything needed to start the helper for one installed plugin.
 public struct PluginLaunchSpec: Sendable, Equatable {
@@ -67,19 +68,53 @@ public struct SystemPluginProcessLauncher: PluginProcessLaunching {
     }
 }
 
-/// `@unchecked`: the pipes are written only on `writer` and read only on the reader thread; `Process`
+/// Reads the helper output only when asked: a fast plugin blocks on its pipe instead of filling the app memory.
+///
+/// `@unchecked`: the handle, the flag and the exit state are only touched on `queue`.
+private final class PluginOutputPump: @unchecked Sendable {
+    private let handle: FileHandle
+    private let child: Process
+    private let queue = DispatchQueue(label: "ph.swiftedit.plugin.reader")
+    private var isFinished = false
+
+    init(handle: FileHandle, child: Process) {
+        self.handle = handle
+        self.child = child
+    }
+
+    func nextEvent() async -> PluginProcessEvent? {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                continuation.resume(returning: self.readEvent())
+            }
+        }
+    }
+
+    private func readEvent() -> PluginProcessEvent? {
+        guard !isFinished else { return nil }
+        let chunk = handle.availableData
+        guard chunk.isEmpty else { return .output(chunk) }
+        isFinished = true
+        child.waitUntilExit()
+        return .exited(child.terminationStatus)
+    }
+}
+
+/// `@unchecked`: the pipes are written only on `writer` and read only by the pump; `Process`
 /// is only asked for its pid and state after launch.
 private final class SystemPluginProcess: PluginProcess, @unchecked Sendable {
+    /// Room for several maximum-size frames; a plugin that leaves more unread is not reading at all.
+    private static let maximumUnsentByteCount = 32 * 1024 * 1024
+
     let events: AsyncStream<PluginProcessEvent>
 
     private let process = Process()
     private let input = Pipe()
     private let writer = DispatchQueue(label: "ph.swiftedit.plugin.writer")
+    private let unsentByteCount = OSAllocatedUnfairLock(initialState: 0)
 
     init(spec: PluginLaunchSpec) throws {
         let output = Pipe()
-        let (stream, continuation) = AsyncStream<PluginProcessEvent>.makeStream()
-        events = stream
         process.executableURL = spec.helperURL
         process.arguments = [spec.libraryURL.path, spec.manifestJSON]
         // Untrusted code gets no environment variables, and its stderr text is not kept.
@@ -87,25 +122,25 @@ private final class SystemPluginProcess: PluginProcess, @unchecked Sendable {
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
+        let pump = PluginOutputPump(handle: output.fileHandleForReading, child: process)
+        events = AsyncStream(unfolding: { await pump.nextEvent() })
         try process.run()
-
-        let reader = output.fileHandleForReading
-        nonisolated(unsafe) let child = process
-        Thread.detachNewThread {
-            while case let chunk = reader.availableData, !chunk.isEmpty {
-                continuation.yield(.output(chunk))
-            }
-            child.waitUntilExit()
-            continuation.yield(.exited(child.terminationStatus))
-            continuation.finish()
-        }
     }
 
-    /// Writes off the caller: a plugin that stopped reading cannot block the supervisor.
+    /// Writes off the caller: a plugin that stopped reading cannot block the supervisor, and one that
+    /// lets too much pile up is killed.
     func send(_ data: Data) {
+        let unsent = unsentByteCount
+        let isAccepted = unsent.withLock { count in
+            guard count + data.count <= Self.maximumUnsentByteCount else { return false }
+            count += data.count
+            return true
+        }
+        guard isAccepted else { return kill() }
         let handle = input.fileHandleForWriting
         writer.async {
             try? handle.write(contentsOf: data)
+            unsent.withLock { $0 -= data.count }
         }
     }
 

@@ -44,4 +44,33 @@ struct PluginFrameCodecTests {
 
         #expect(throws: PluginFrameError.frameTooLarge) { try PluginFrameCodec.encode(message) }
     }
+
+    private static func nested(_ levels: Int, open: String, close: String) -> Data {
+        let value = String(repeating: open, count: levels) + "1" + String(repeating: close, count: levels)
+        let body = "{\"id\":1,\"result\":\(value)}"
+        return Data("Content-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8)
+    }
+
+    @Test("N1 [Security]: a message nested deeper than 64 levels is rejected before it is decoded", arguments: [
+        nested(64, open: "[", close: "]"),
+        nested(64, open: "{\"a\":", close: "}"),
+        nested(500, open: "[", close: "]"),
+    ])
+    func n1DeepNestingRejected(data: Data) {
+        var decoder = PluginFrameDecoder()
+
+        #expect(throws: PluginFrameError.malformedMessage) { try decoder.consume(data) }
+    }
+
+    @Test("P1: 64 levels are accepted and brackets inside strings do not count")
+    func p1NestingAtTheLimit() throws {
+        var decoder = PluginFrameDecoder()
+        let text = "a\\\"" + String(repeating: "[{", count: 100)
+
+        let deep = try decoder.consume(Self.nested(63, open: "[", close: "]"))
+        let flat = try decoder.consume(try PluginFrameCodec.encode(PluginMessage(id: 2, result: .string(text))))
+
+        #expect(deep.count == 1)
+        #expect(flat.first?.result == .string(text))
+    }
 }

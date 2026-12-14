@@ -50,4 +50,14 @@ struct PluginHelperSandboxTests {
         #expect(throws: PluginHarnessError.self) { try helper.receive() }
         #expect(helper.finish() == 65)
     }
+
+    @Test("N2 [Security]: a signed library without the entry symbol is refused with entryPointMissing")
+    func n2MissingEntryPointRefused() throws {
+        let stage = try PluginSandboxStage.make(exportingEntryPoint: false)
+        defer { stage.remove() }
+        let helper = try PluginHelperProbe(stage: stage)
+
+        #expect(throws: PluginHarnessError.self) { try helper.receive() }
+        #expect(helper.finish() == 67)
+    }
 }
