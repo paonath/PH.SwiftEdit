@@ -83,3 +83,9 @@
 - [x] 13.1 [RED] [CONVERGENCE: missing] TASK-012-RED: cover the helper exit `entryPointMissing` for a signed library without the symbol (`paths: [N2] · tags: security · priority: low`) [Const: SEC-004 (07-security-privacy/authn-authz-and-boundaries.md)]
 - [x] 13.2 [GREEN] TASK-012-GREEN: the helper already exits with `entryPointMissing`; verify path tests pass without production changes (`paths: [N2]`) [Const: SEC-004 (07-security-privacy/authn-authz-and-boundaries.md)]
 - [x] 13.3 [REFACTOR] TASK-012-REFACTOR: refactor; verify the full suite and fitness budgets stay green (`paths: [N2]`) [Const: SEC-004 (07-security-privacy/authn-authz-and-boundaries.md)]
+
+## 14. Unit: Convergence_HelperExitReporting
+
+- [x] 14.1 [RED] [CONVERGENCE: contradicts] TASK-013-RED: every helper exit is reported, so pending requests fail on a crash; the fake-clock timeout tests wait for the timer before advancing (`paths: [N1] · tags: security · priority: critical`) [Const: SEC-004 (07-security-privacy/authn-authz-and-boundaries.md)]
+- [x] 14.2 [GREEN] TASK-013-GREEN: report the exit through `terminationHandler` in `PluginProcess.swift`; verify path tests pass (`paths: [N1]`) [Const: SEC-004 (07-security-privacy/authn-authz-and-boundaries.md)]
+- [x] 14.3 [REFACTOR] TASK-013-REFACTOR: refactor; verify the full suite and fitness budgets stay green over repeated runs (`paths: [N1]`) [Const: SEC-004 (07-security-privacy/authn-authz-and-boundaries.md)]

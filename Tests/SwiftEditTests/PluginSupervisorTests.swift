@@ -98,7 +98,8 @@ struct PluginSupervisorTests {
         let harness = Harness(.hang)
 
         async let failed = harness.failure(timeout: .seconds(5))
-        try await eventually { harness.launcher.processes.first?.trail.contains("action.invoke") == true }
+        // The timeout timer must be registered before the fake clock moves.
+        try await eventually { harness.launcher.processes.first?.trail.contains("action.invoke") == true && harness.clock.sleeperCount == 1 }
         harness.clock.advance(by: .seconds(5))
         #expect(await failed == .timedOut)
         try await eventually { harness.clock.sleeperCount == 1 }
@@ -116,7 +117,8 @@ struct PluginSupervisorTests {
         let harness = Harness(.hang)
 
         async let failed = harness.failure(timeout: .seconds(3600))
-        try await eventually { harness.launcher.processes.first?.trail.contains("action.invoke") == true }
+        // The timeout timer must be registered before the fake clock moves.
+        try await eventually { harness.launcher.processes.first?.trail.contains("action.invoke") == true && harness.clock.sleeperCount == 1 }
         harness.clock.advance(by: .seconds(30))
 
         #expect(await failed == .timedOut)

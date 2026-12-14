@@ -63,4 +63,30 @@ struct PluginProcessBoundsTests {
 
         #expect(status == SIGKILL)
     }
+
+    @Test("N1 [Security]: every helper exit is reported, also with many helpers at once", .timeLimit(.minutes(1)))
+    func n1EveryExitIsReported() async throws {
+        let spec = PluginLaunchSpec(
+            helperURL: URL(fileURLWithPath: "/usr/bin/true"),
+            libraryURL: URL(fileURLWithPath: "/plugin.dylib"),
+            manifestJSON: "{}"
+        )
+
+        let statuses = try await withThrowingTaskGroup(of: Int32?.self) { group in
+            for _ in 0..<200 {
+                group.addTask {
+                    var status: Int32?
+                    for await event in try SystemPluginProcessLauncher().launch(spec).events {
+                        if case .exited(let code) = event {
+                            status = code
+                        }
+                    }
+                    return status
+                }
+            }
+            return try await group.reduce(into: []) { $0.append($1) }
+        }
+
+        #expect(statuses == Array(repeating: 0, count: 200))
+    }
 }

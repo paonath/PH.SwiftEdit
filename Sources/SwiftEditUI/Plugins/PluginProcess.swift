@@ -70,33 +70,44 @@ public struct SystemPluginProcessLauncher: PluginProcessLaunching {
 
 /// Reads the helper output only when asked: a fast plugin blocks on its pipe instead of filling the app memory.
 ///
-/// `@unchecked`: the handle, the flag and the exit state are only touched on `queue`.
+/// The exit status comes from the process termination handler: `waitUntilExit` spins the calling thread's
+/// run loop and can miss the exit on a dispatch queue.
+///
+/// `@unchecked`: the handle and the flag are only touched on `queue`.
 private final class PluginOutputPump: @unchecked Sendable {
     private let handle: FileHandle
-    private let child: Process
+    private let exitStatus: AsyncStream<Int32>
     private let queue = DispatchQueue(label: "ph.swiftedit.plugin.reader")
-    private var isFinished = false
+    private var isClosed = false
 
-    init(handle: FileHandle, child: Process) {
+    init(handle: FileHandle, exitStatus: AsyncStream<Int32>) {
         self.handle = handle
-        self.child = child
+        self.exitStatus = exitStatus
     }
 
     func nextEvent() async -> PluginProcessEvent? {
+        guard let chunk = await nextChunk() else { return nil }
+        guard chunk.isEmpty else { return .output(chunk) }
+        for await status in exitStatus {
+            return .exited(status)
+        }
+        return nil
+    }
+
+    /// Empty once at end of output, `nil` afterwards.
+    private func nextChunk() async -> Data? {
         await withCheckedContinuation { continuation in
             queue.async {
-                continuation.resume(returning: self.readEvent())
+                continuation.resume(returning: self.readChunk())
             }
         }
     }
 
-    private func readEvent() -> PluginProcessEvent? {
-        guard !isFinished else { return nil }
+    private func readChunk() -> Data? {
+        guard !isClosed else { return nil }
         let chunk = handle.availableData
-        guard chunk.isEmpty else { return .output(chunk) }
-        isFinished = true
-        child.waitUntilExit()
-        return .exited(child.terminationStatus)
+        isClosed = chunk.isEmpty
+        return chunk
     }
 }
 
@@ -122,7 +133,12 @@ private final class SystemPluginProcess: PluginProcess, @unchecked Sendable {
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
-        let pump = PluginOutputPump(handle: output.fileHandleForReading, child: process)
+        let (exitStatus, exit) = AsyncStream<Int32>.makeStream()
+        process.terminationHandler = { child in
+            exit.yield(child.terminationStatus)
+            exit.finish()
+        }
+        let pump = PluginOutputPump(handle: output.fileHandleForReading, exitStatus: exitStatus)
         events = AsyncStream(unfolding: { await pump.nextEvent() })
         try process.run()
     }
