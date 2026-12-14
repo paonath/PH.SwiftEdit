@@ -149,10 +149,12 @@ The installer verifies the SHA-256 checksum before replacing `/Applications/Swif
 ```bash
 git clone https://github.com/paonath/PH.SwiftEdit.git
 cd PH.SwiftEdit
-swift test --parallel
+swift test --no-parallel
 ./Scripts/build-app.sh --configuration Release --clean --derived-data .tmp/DerivedData
 open build/$(plutil -extract version raw -o - version.json)/SwiftEdit.app
 ```
+
+`swift test --no-parallel` is the full run, including UI windows, timing budgets and heavy documents: run it before merging or tagging. GitHub runs only the lean suite (`SWIFTEDIT_RELEASE_PIPELINE=1`).
 
 Release builds apply `-Osize`, whole-module compilation, ThinLTO, dead-code stripping, and symbol stripping to keep `SwiftEdit.app` compact (~6.3 MB). Pushing a version tag builds `PH.SwiftEdit-<tag>-macOS-arm64.zip` and publishes it with its checksum through `.github/workflows/release.yml`.
 

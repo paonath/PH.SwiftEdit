@@ -23,7 +23,11 @@ struct Refactor019Pass1EditorUpdateTests {
         return (window, textView, coordinator)
     }
 
-    private static let tail = (0..<10_000).map { "2026-11-22 10:00:00.0000|INFO|App.Logger|message number \($0)" }.joined(separator: "\n")
+    private static let tail = tailText(lines: 10_000)
+
+    private static func tailText(lines: Int) -> String {
+        (0..<lines).map { "2026-11-22 10:00:00.0000|INFO|App.Logger|message number \($0)" }.joined(separator: "\n")
+    }
 
     @Test("N-R1 [bug]: live updates of a read-only tail view never register undo actions")
     func nReadOnlyUpdatesRegisterNoUndo() {
@@ -31,10 +35,11 @@ struct Refactor019Pass1EditorUpdateTests {
         let (window, textView, coordinator) = Self.makeHostedEditor(editable: false)
         defer { window.close() }
         let id = DocumentID()
-        coordinator.applyProgrammaticTextUpdate(Self.tail, to: textView, documentID: id, isInitialSetup: true)
+        let tail = Self.tailText(lines: 500)
+        coordinator.applyProgrammaticTextUpdate(tail, to: textView, documentID: id, isInitialSetup: true)
         // WHEN five live updates arrive
         for i in 0..<5 {
-            coordinator.applyProgrammaticTextUpdate(Self.tail + "\nnew \(i)", to: textView, documentID: id)
+            coordinator.applyProgrammaticTextUpdate(tail + "\nnew \(i)", to: textView, documentID: id)
             RunLoop.current.run(until: Date().addingTimeInterval(0.01)) // close the event-based undo group
         }
         // THEN neither the window nor the text view can undo anything and the text is current

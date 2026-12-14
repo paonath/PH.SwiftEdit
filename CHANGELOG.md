@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased] - 2026-12-14 UTC
+Branch: feature/app-logging | Spec: 045-durable-release-pipeline-timing-fitness-and-parity
+
+### Changed
+- GitHub test and release workflows run one serial lean pass (`SWIFTEDIT_RELEASE_PIPELINE=1`) with a 10-minute step limit; UI windows, timing budgets and heavy documents now run only in a local `swift test --no-parallel`. `test.yml` builds the app bundle only on push to `main`.
+
+### Added
+- A test-tree fitness check that rejects ungated timing or heavy tests and gated `[Security]` tests, and a local-only suite that opens real 3 MiB, 12 MiB, 100,000-line and over-limit files.
+
+## [Unreleased] - 2026-12-14 UTC
 Branch: feature/app-logging | Spec: 046-application-diagnostics-logging
 
 ### Added

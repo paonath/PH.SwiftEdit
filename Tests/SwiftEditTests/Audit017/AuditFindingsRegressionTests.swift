@@ -32,12 +32,12 @@ struct AuditFindingsRegressionTests {
 
     @Test("F-017-01: gutter viewport metrics stay bounded when a large document is not yet laid out")
     func f01GutterViewportMetricsAreBoundedForUnlaidLargeDocument() {
-        // GIVEN a 20k-line document in a TextKit 2 text view inside a small, never-displayed scroll view
+        // GIVEN a 2,000-line document (well above the 512-row cap) in a TextKit 2 text view inside a small, never-displayed scroll view
         let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
         let textView = SwiftEditNSTextView(usingTextLayoutManager: true)
         textView.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
         scrollView.documentView = textView
-        textView.string = (0..<20_000).map { "line \($0)" }.joined(separator: "\n")
+        textView.string = (0..<2_000).map { "line \($0)" }.joined(separator: "\n")
         // WHEN gutter metrics are captured before any viewport layout pass
         let metrics = TextKit2EditorView.Coordinator.captureGutterViewportMetrics(in: scrollView, textView: textView)
         // THEN only a viewport-sized slice is produced, never the whole document
