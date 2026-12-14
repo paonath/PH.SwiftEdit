@@ -76,7 +76,10 @@ extension SwiftEditWorkbenchModel {
     public func closeTab(id: DocumentID, forcePinned: Bool = false) {
         caches.asyncOpenGeneration &+= 1
         let closingFileURL = tabSession.tabs.first(where: { $0.id == id })?.fileURL
-        logTails.removeValue(forKey: id)?.stop()
+        if let tail = logTails.removeValue(forKey: id), tail.isRunning {
+            tail.stop()
+            deps.diagnostics.report(.logTailStopped)
+        }
         logTailOnlyTabIDs.remove(id)
         externalFileMonitor.unwatch(tabID: id)
         do {
@@ -284,6 +287,7 @@ extension SwiftEditWorkbenchModel {
             try? deps.recoveryStore.removeRecoverySnapshot(for: activeID)
             caches.lastPersistedRecoveryRevisions.removeValue(forKey: activeID)
             recordRecentFileIfEligible(url: standardizedTarget, withinScope: effectiveScope)
+            deps.diagnostics.report(.documentSaved, document: standardizedTarget)
             statusBannerMessage = "Saved \(standardizedTarget.lastPathComponent)."
             persistRecoveryState()
             refreshDiagnosticsForActiveDocument()
@@ -292,6 +296,7 @@ extension SwiftEditWorkbenchModel {
                 snippetController.refreshCache()
             }
         } catch {
+            deps.diagnostics.report(.documentSaveFailed, document: standardizedTarget, error: error)
             statusBannerMessage = "Save failed: \(error)"
         }
     }

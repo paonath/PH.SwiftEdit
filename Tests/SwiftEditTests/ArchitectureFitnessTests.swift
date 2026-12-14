@@ -46,7 +46,7 @@ struct ArchitectureFitnessTests {
 
         // THEN platforms, targets, external dependencies, UI bridge, and core imports satisfy AR-001..AR-006 & TEST-006
         #expect(summary.platforms == ["macos": "26.0", "ios": "26.0"])
-        #expect(Set(summary.externalDependencies) == Set(["swift-markdown", "swiftterm"]))
+        #expect(Set(summary.externalDependencies) == Set(["swift-markdown", "swiftterm", "swift-log", "cocoalumberjack"]))
         #expect(Set(summary.targetNames) == Set(["SwiftEditCore", "SwiftEditUI", "SwiftEditTests"]))
         #expect(summary.violations.isEmpty)
         #expect(SwiftEditUIBridge.activePlatform == .macOS)
@@ -55,7 +55,10 @@ struct ArchitectureFitnessTests {
 
     @Test(
         "N1: ArchitectureImportScanner rejects forbidden UI, reactive, and network imports in SwiftEditCore",
-        arguments: ["AppKit", "UIKit", "SwiftUI", "WebKit", "Combine", "Network", "SwiftEditUI"]
+        arguments: [
+            "AppKit", "UIKit", "SwiftUI", "WebKit", "Combine", "Network", "SwiftEditUI",
+            "Logging", "CocoaLumberjack", "CocoaLumberjackSwiftLogBackend",
+        ]
     )
     func n1ForbiddenImportInSwiftEditCoreIsRejected(forbiddenModule: String) {
         // GIVEN a SwiftEditCore source snippet importing a forbidden framework

@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased] - 2026-12-14 UTC
+Branch: feature/app-logging | Spec: 046-application-diagnostics-logging
+
+### Added
+- Local, rotating diagnostic log files in `~/Library/Logs/PH.SwiftEdit` (`swift-log` 1.18.0 with `CocoaLumberjack` 3.10.0): launch, open, save, session recovery, log tail, and update check events, without file names, paths, or contents.
+- **Help → Show Log Files** command.
+
+### Changed
+- Constitution 1.8.0: `AR-005` allows the two exact-pinned logging packages in `SwiftEditUI`.
+
 ## [Unreleased] - 2026-12-11 UTC
 Branch: bugfix/snippet-review-findings | Commit: c8a90e3
 

@@ -279,23 +279,34 @@ extension SwiftEditWorkbenchModel {
         }
         if let existing = logTails[id] {
             existing.setMode(mode)
-            existing.start()
+            if !existing.isRunning {
+                existing.start()
+                deps.diagnostics.report(.logTailStarted)
+            }
             requestEditorFocus()
             return
         }
         let controller = LogTailController(tabID: id, url: url, mode: mode, reader: logFileReader)
         logTails[id] = controller
         controller.start()
+        deps.diagnostics.report(.logTailStarted)
         requestEditorFocus()
     }
 
     /// Pauses the live tail of the active tab (the last snapshot stays visible).
-    public func stopLogTail() { activeLogTail?.stop() }
+    public func stopLogTail() {
+        guard let tail = activeLogTail, tail.isRunning else { return }
+        tail.stop()
+        deps.diagnostics.report(.logTailStopped)
+    }
 
     /// Closes the Log panel and returns to the normal editor (tail-only tabs keep their stopped tail visible).
     public func closeLogTail() {
         guard let id = tabSession.activeTabID, let controller = logTails[id] else { return }
-        controller.stop()
+        if controller.isRunning {
+            controller.stop()
+            deps.diagnostics.report(.logTailStopped)
+        }
         guard !logTailOnlyTabIDs.contains(id) else { return }
         logTails.removeValue(forKey: id)
         requestEditorFocus()
@@ -324,6 +335,7 @@ extension SwiftEditWorkbenchModel {
         guard !Task.isCancelled else { return }
         isCheckingForUpdates = false
         updateCheckOutcome = outcome
+        deps.diagnostics.report(.updateCheckCompleted, metadata: [.outcome: .outcome(outcome.diagnosticOutcome)])
         if presentDialog {
             isUpdateDialogPresented = true
         }

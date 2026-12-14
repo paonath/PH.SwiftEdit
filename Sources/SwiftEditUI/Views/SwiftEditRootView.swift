@@ -36,7 +36,7 @@ public struct SwiftEditRootView: View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.accessibilityReduceTransparency) var reduceTransparency
     @Environment(\.colorSchemeContrast) var colorSchemeContrast
-    @State var model = SwiftEditWorkbenchModel()
+    @State var model = SwiftEditWorkbenchModel(diagnostics: SwiftLogDiagnosticsReporter())
     @State var draggingTabID: DocumentID?
     @State var hoveredTabID: DocumentID?
     @State var isExternalDropTargeted = false

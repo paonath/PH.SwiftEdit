@@ -25,7 +25,7 @@ New persistent data at rest and two new third-party packages. Metadata is restri
 - Owner: Paolo Innocenti
 - Domain: apple-swift-macos
 - Reviewer: cyber-security-expert
-- Branch: main
+- Branch: main (implemented: feature/app-logging)
 - Manual-Steps: manual-steps.md (lang: it)
 - Modifies-Specs: none
 - Constitutional-Rules: [AR-002, AR-003, AR-004, AR-005, SEC-003, SEC-006, SEC-008, SEC-009, SEC-011, TEST-001, TEST-003, TEST-006, TEST-008, SDD-001, SDD-003]

@@ -350,6 +350,10 @@ extension SwiftEditCommands {
         }
         .keyboardShortcut("/", modifiers: [.command, .option])
         .disabled(model == nil)
+        Button("Show Log Files") {
+            model?.showLogFiles()
+        }
+        .disabled(model == nil)
         Divider()
         Button("About SwiftEdit") {
             model?.isAboutSheetPresented = true

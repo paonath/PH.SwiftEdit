@@ -1,4 +1,5 @@
 import Foundation
+import SwiftEditCore
 
 /// Minimal network transport seam enabling headless unit testing without live sockets (`TEST-004`, `SEC-004`).
 public protocol HTTPDataFetching: Sendable {
@@ -104,6 +105,16 @@ public enum UpdateCheckOutcome: Equatable, Sendable {
     case noReleasesFound(currentVersion: String)
     case updateAvailable(currentVersion: String, latestVersion: String, releaseURL: URL, downloadURL: URL?)
     case error(message: String)
+
+    /// Loggable form of the outcome: versions, URLs and error messages are dropped (`SEC-006`).
+    var diagnosticOutcome: DiagnosticUpdateOutcome {
+        switch self {
+        case .upToDate: return .upToDate
+        case .noReleasesFound: return .noReleases
+        case .updateAvailable: return .available
+        case .error: return .failed
+        }
+    }
 }
 
 /// Checks GitHub Releases (`paonath/PH.SwiftEdit`) via user-initiated HTTPS GET requests (`SEC-001`, `SEC-004`).

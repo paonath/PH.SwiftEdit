@@ -87,7 +87,9 @@ public final class SwiftEditWorkbenchModel {
         },
         updateFetcher: any HTTPDataFetching = URLSessionHTTPFetcher(),
         installedTerminalBundleIDsProvider: (@MainActor () -> Set<String>)? = nil,
-        dictationTrigger: (@MainActor (NSTextView) -> Bool)? = nil
+        dictationTrigger: (@MainActor (NSTextView) -> Bool)? = nil,
+        diagnostics: any DiagnosticsReporting = NoopDiagnosticsReporter(),
+        logDirectoryURL: URL = AppLogging.defaultLogDirectory()
     ) {
         let nav = DotfileFolderNavigator(fileSystem: fileSystem)
         let resolvedRecentStore: any PreferencesProviding = recentFilesStore
@@ -122,6 +124,8 @@ public final class SwiftEditWorkbenchModel {
             savePanelProvider: savePanelProvider,
             openPanelProvider: openPanelProvider,
             clipboardWriter: clipboardWriter,
+            diagnostics: diagnostics,
+            logDirectoryURL: logDirectoryURL,
             dictationTrigger: { textView in
                 if let dictationTrigger {
                     return dictationTrigger(textView)

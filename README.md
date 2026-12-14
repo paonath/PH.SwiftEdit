@@ -142,6 +142,7 @@ The installer verifies the SHA-256 checksum before replacing `/Applications/Swif
 - The only network requests are user-initiated update checks and downloads from allowlisted GitHub HTTPS URLs (`api.github.com` / `github.com`), verified with SHA-256 before installation.
 - The embedded terminal (`Cmd+J`) runs your local login shell inside an in-app PTY and terminates its process group cleanly when closed.
 - Bundled OpenDyslexic fonts are SHA-256 verified before process-scoped registration.
+- Diagnostic logs stay on your Mac, in your `~/Library/Logs` folder (open them with **Help → Show Log Files**). They record events, document kinds, and error codes, never file names, paths, or contents. Files rotate daily or at 5 MB, keeping at most 7 files and 30 MB.
 
 ## Building from Source
 

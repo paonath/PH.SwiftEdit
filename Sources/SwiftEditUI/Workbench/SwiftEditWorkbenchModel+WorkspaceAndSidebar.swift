@@ -178,6 +178,7 @@ extension SwiftEditWorkbenchModel {
         } catch DomainError.fileTooLarge(let byteCount) where DocumentLanguage.resolve(filename: standardizedURL.lastPathComponent) == .log {
             openLogTailOnly(at: standardizedURL, byteCount: byteCount)
         } catch {
+            deps.diagnostics.report(.documentOpenFailed, document: standardizedURL, error: error)
             statusBannerMessage = "Open failed: \(error)"
         }
     }
@@ -212,6 +213,7 @@ extension SwiftEditWorkbenchModel {
             if caches.asyncOpenGeneration == expectedGeneration { openLogTailOnly(at: standardizedURL, byteCount: byteCount) }
         } catch {
             if caches.asyncOpenGeneration == expectedGeneration {
+                deps.diagnostics.report(.documentOpenFailed, document: standardizedURL, error: error)
                 statusBannerMessage = "Open failed: \(error)"
             }
         }
@@ -233,6 +235,7 @@ extension SwiftEditWorkbenchModel {
 
     func completeOpenLoadedSession(_ loaded: DocumentSession, at standardizedURL: URL, withinScope scope: URL?) throws {
         if loaded.isBinaryReadOnly {
+            deps.diagnostics.report(.documentOpened, document: standardizedURL)
             activeBinaryInspection = BinaryInspectionPresentation(
                 id: loaded.id,
                 title: standardizedURL.lastPathComponent,
@@ -261,6 +264,7 @@ extension SwiftEditWorkbenchModel {
         let watchScope = scope ?? grantedScopeRootURL ?? standardizedURL.deletingLastPathComponent()
         externalFileMonitor.registerWatch(tabID: loaded.id, url: standardizedURL, scopeURL: watchScope, knownText: loaded.text)
         recordRecentFileIfEligible(url: standardizedURL, withinScope: scope)
+        deps.diagnostics.report(.documentOpened, document: standardizedURL)
         statusBannerMessage = nil
         persistRecoveryState()
         refreshDiagnosticsForActiveDocument()
@@ -490,6 +494,7 @@ extension SwiftEditWorkbenchModel {
         do {
             try tabSession.openOrActivate(snapshot: session.snapshot, title: url.lastPathComponent, fileURL: url, isDirty: false)
         } catch {
+            deps.diagnostics.report(.documentOpenFailed, document: url, error: error)
             statusBannerMessage = "Open failed: \(error)"
             return
         }
@@ -506,6 +511,8 @@ extension SwiftEditWorkbenchModel {
         let controller = LogTailController(tabID: session.id, url: url, mode: .direct, reader: logFileReader)
         logTails[session.id] = controller
         controller.start()
+        deps.diagnostics.report(.documentOpened, document: url)
+        deps.diagnostics.report(.logTailStarted)
     }
 
     /// Reveals `itemURL` in macOS Finder within the active workspace scope (`SEC-004`).

@@ -20,6 +20,8 @@ struct WorkbenchDependencies {
     let savePanelProvider: @MainActor (String) -> URL?
     let openPanelProvider: @MainActor (_ chooseDirectories: Bool, _ prompt: String?) -> URL?
     let clipboardWriter: @MainActor (String) -> Void
+    let diagnostics: any DiagnosticsReporting
+    let logDirectoryURL: URL
     #if os(macOS)
     let dictationTrigger: @MainActor (SwiftEditNSTextView) -> Bool
     #endif

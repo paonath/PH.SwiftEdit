@@ -25,6 +25,11 @@ final class SwiftEditAppDelegate: NSObject, NSApplicationDelegate {
 struct SwiftEditApp: App {
     @NSApplicationDelegateAdaptor(SwiftEditAppDelegate.self) private var appDelegate
 
+    init() {
+        // Before any view creates the workbench model: loggers bind their handler at creation.
+        AppLogging.bootstrap()
+    }
+
     var body: some Scene {
         WindowGroup {
             SwiftEditRootView()
