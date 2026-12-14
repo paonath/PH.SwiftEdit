@@ -6,7 +6,7 @@
 
 ### Passaggio 2: Genera eventi
 - **Cosa si fa**: apri un file `.md` e un dotfile, salva, avvia il tail di un log, esegui `Check for Updates…`.
-- **Motivo**: serve almeno una riga per ogni famiglia di eventi.
+- **Motivo**: serve almeno una riga per ogni famiglia di eventi. Fa eccezione il tail del log: i suoi eventi sono di livello `debug` e la build Release non li scrive.
 
 ### Passaggio 3: Controlla i file
 - **Cosa si fa**: scegli il menu `Help > Show Log Files` e apri il file più recente.

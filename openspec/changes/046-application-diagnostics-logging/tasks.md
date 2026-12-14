@@ -44,6 +44,6 @@
 
 ## 7. Unit: ManualOperations
 
-- [ ] 7.1 [MANUAL] TASK-046-MANUAL: execute `manual-steps.md`, confirm a CI `test.yml` run on `macos-26` and confirm completion via qa
+- [x] 7.1 [MANUAL] TASK-046-MANUAL: execute `manual-steps.md`, confirm a CI `test.yml` run on `macos-26` and confirm completion via qa
 
-  - 2026-12-14, manual steps done (user), Release build 0.1.11: log lines for launch, open (markdown, dotfile, log), save, recovery restore and update check; no names, paths or content; folder `drwx------`. Log tail events are `debug` level, so Release does not write them. Still open: CI `test.yml` run on `macos-26`.
+  - 2026-12-14, manual steps done (user), Release build 0.1.11: log lines for launch, open (markdown, dotfile, log), save, recovery restore and update check; no names, paths or content; folder `drwx------`. Log tail events are `debug` level, so Release does not write them. CI `test.yml` run 49238977352 on `macos-26` passed (PR #1, merged); user confirmed.

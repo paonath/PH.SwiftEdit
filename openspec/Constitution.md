@@ -1,6 +1,6 @@
 ---
 project_name: "PH.SwiftEdit"
-version: "1.8.0"
+version: "1.9.0"
 ratified: "2026-11-17"
 last_amended: "2026-12-14"
 primary_stack: "Swift 6.4+ / macOS 26+ & iOS 26+ Readiness (SwiftPM + SwiftUI + TextKit 2)"
@@ -36,3 +36,4 @@ single_reference_lock: true
 | `1.6.0` | `2026-11-22` | `AR-005, SEC-001, SEC-004 (Allow SwiftTerm SPM dependency in SwiftEditUI and unsandboxed Hardened Runtime on macOS direct distribution for embedded PTY terminal)` | `index.yml synced` |
 | `1.7.0` | `2026-11-23` | `UI-001 (Zed-neutral chrome with Purple accent tokens, unchanged Concept E2 logo, in-code line icon set replacing SF Symbols)` | `index.yml synced` |
 | `1.8.0` | `2026-12-14` | `AR-005 (Allow exact-pinned swift-log and CocoaLumberjack in SwiftEditUI for file-only diagnostics; record the SwiftTerm allowance from 1.6.0)` | `index.yml synced` |
+| `1.9.0` | `2026-12-14` | `TEST-008 (Serial test runs: lean pass on GitHub, full run locally before merge or tag)` | `index.yml synced` |

@@ -41,7 +41,17 @@ public enum ConstitutionGovernanceValidator {
     /// `1.6.0` amends `AR-005`, `SEC-001` & `SEC-004` (MINOR): allow `SwiftTerm` in `SwiftEditUI` and unsandboxed Hardened Runtime on macOS direct distribution for the embedded PTY terminal.
     /// `1.7.0` amends `UI-001` (MINOR): Zed-neutral chrome with Purple accents and the in-code `AppIcon` line set; logo unchanged.
     /// `1.8.0` amends `AR-005` (MINOR): exact-pinned `swift-log` and `CocoaLumberjack` in `SwiftEditUI` for file-only diagnostics.
-    private static let expectedConstitutionVersion = "1.8.0"
+    /// `1.9.0` amends `TEST-008` (MINOR): serial test runs, lean on GitHub and full locally before merge or tag.
+    private static let expectedConstitutionVersion = "1.9.0"
+    private static let requiredSyncRows: [(version: String, rules: [String])] = [
+        ("1.3.0", ["UI-001", "DATA-004", "SEC-004"]),
+        ("1.4.0", ["UI-002"]),
+        ("1.5.0", ["SEC-001", "SEC-004"]),
+        ("1.6.0", ["AR-005", "SEC-001", "SEC-004"]),
+        ("1.7.0", ["UI-001"]),
+        ("1.8.0", ["AR-005"]),
+        ("1.9.0", ["TEST-008"]),
+    ]
     private static let maxConstitutionLines = 45
     private static let maxMiniIndexLines = 25
     private static let maxMicroFileLines = 40
@@ -270,72 +280,13 @@ public enum ConstitutionGovernanceValidator {
             }
         }
 
-        let hasV130SyncRow = lines.contains { line in
-            line.contains("| `1.3.0` |")
-                && line.contains("UI-001")
-                && line.contains("DATA-004")
-                && line.contains("SEC-004")
-        }
-        if !hasV130SyncRow {
+        for required in requiredSyncRows where !lines.contains(where: { line in
+            ([required.version] + required.rules).allSatisfy { line.contains($0 == required.version ? "| `\($0)` |" : $0) }
+        }) {
             violations.append(ConstitutionGovernanceViolation(
                 filePath: "Constitution.md",
                 ruleID: "SDD-006",
-                reason: "Missing 1.3.0 Sync Impact Report row citing UI-001, DATA-004, and SEC-004"
-            ))
-        }
-
-        let hasV140SyncRow = lines.contains { line in
-            line.contains("| `1.4.0` |") && line.contains("UI-002")
-        }
-        if !hasV140SyncRow {
-            violations.append(ConstitutionGovernanceViolation(
-                filePath: "Constitution.md",
-                ruleID: "SDD-006",
-                reason: "Missing 1.4.0 Sync Impact Report row citing UI-002"
-            ))
-        }
-
-        let hasV150SyncRow = lines.contains { line in
-            line.contains("| `1.5.0` |") && line.contains("SEC-001") && line.contains("SEC-004")
-        }
-        if !hasV150SyncRow {
-            violations.append(ConstitutionGovernanceViolation(
-                filePath: "Constitution.md",
-                ruleID: "SDD-006",
-                reason: "Missing 1.5.0 Sync Impact Report row citing SEC-001 and SEC-004"
-            ))
-        }
-
-        let hasV160SyncRow = lines.contains { line in
-            line.contains("| `1.6.0` |") && line.contains("AR-005") && line.contains("SEC-001") && line.contains("SEC-004")
-        }
-        if !hasV160SyncRow {
-            violations.append(ConstitutionGovernanceViolation(
-                filePath: "Constitution.md",
-                ruleID: "SDD-006",
-                reason: "Missing 1.6.0 Sync Impact Report row citing AR-005, SEC-001, and SEC-004"
-            ))
-        }
-
-        let hasV170SyncRow = lines.contains { line in
-            line.contains("| `1.7.0` |") && line.contains("UI-001")
-        }
-        if !hasV170SyncRow {
-            violations.append(ConstitutionGovernanceViolation(
-                filePath: "Constitution.md",
-                ruleID: "SDD-006",
-                reason: "Missing 1.7.0 Sync Impact Report row citing UI-001"
-            ))
-        }
-
-        let hasV180SyncRow = lines.contains { line in
-            line.contains("| `1.8.0` |") && line.contains("AR-005")
-        }
-        if !hasV180SyncRow {
-            violations.append(ConstitutionGovernanceViolation(
-                filePath: "Constitution.md",
-                ruleID: "SDD-006",
-                reason: "Missing 1.8.0 Sync Impact Report row citing AR-005"
+                reason: "Missing \(required.version) Sync Impact Report row citing \(required.rules.formatted(.list(type: .and).locale(Locale(identifier: "en_US"))))"
             ))
         }
 

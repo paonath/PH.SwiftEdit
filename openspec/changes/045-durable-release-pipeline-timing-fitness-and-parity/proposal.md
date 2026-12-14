@@ -31,7 +31,7 @@ Every `[Security]` test keeps running unconditionally in both workflows. The che
 - Manual-Steps: none
 - Modifies-Specs: `042-lean-release-pipeline-functional-tests` (`Lean Release Pipeline Functional-Only Test Gate`)
 - Constitutional-Rules: `AR-001`, `TEST-001`, `TEST-002`, `TEST-003`, `TEST-004`, `TEST-006`, `TEST-008`, `SEC-003`, `SEC-009`, `SEC-010`, `SDD-001`, `SDD-002`, `SDD-003`
-- Amends-Constitution: none
+- Amends-Constitution: MINOR (TEST-008)
 
 ## Prerequisites
 - `042-lean-release-pipeline-functional-tests`
