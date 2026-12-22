@@ -32,7 +32,7 @@ Branch: feature/plugin-runtime | Commit: 27cfa5d | Spec: 047-plugin-runtime-prot
 - Plugin traffic is bounded: 4 MiB and 64 nesting levels per message, limited pipe queues, at most eight concurrent host requests and a rate-limited plugin log (`20cf3ee`, `028883d`, `75b3946`).
 
 ## [Unreleased] - 2026-12-14 UTC
-Branch: feature/app-logging | Spec: 045-durable-release-pipeline-timing-fitness-and-parity
+Branch: feature/app-logging | Commit: ec784d5 | Spec: 045-durable-release-pipeline-timing-fitness-and-parity
 
 ### Changed
 - GitHub test and release workflows run one serial lean pass (`SWIFTEDIT_RELEASE_PIPELINE=1`) with a 10-minute step limit; UI windows, timing budgets and heavy documents now run only in a local `swift test --no-parallel`. `test.yml` builds the app bundle only on push to `main`.
@@ -41,7 +41,7 @@ Branch: feature/app-logging | Spec: 045-durable-release-pipeline-timing-fitness-
 - A test-tree fitness check that rejects ungated timing or heavy tests and gated `[Security]` tests, and a local-only suite that opens real 3 MiB, 12 MiB, 100,000-line and over-limit files.
 
 ## [Unreleased] - 2026-12-14 UTC
-Branch: feature/app-logging | Spec: 046-application-diagnostics-logging
+Branch: feature/app-logging | Commit: 16316fb | Spec: 046-application-diagnostics-logging
 
 ### Added
 - Local, rotating diagnostic log files in `~/Library/Logs/PH.SwiftEdit` (`swift-log` 1.18.0 with `CocoaLumberjack` 3.10.0): launch, open, save, session recovery, log tail, and update check events, without file names, paths, or contents.
