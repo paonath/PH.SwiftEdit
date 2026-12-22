@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased] - 2026-12-22 UTC
+Branch: main | Commit: afee5bb | Spec: 048-fitness-test-support-and-size-report
+
+### Added
+- `Scripts/size-report.sh`: a local Release size report (link map, per-module `__TEXT`, resources, delta against the previous `build/<version>/SwiftEdit.app`) written to `.tmp/output/` (`afee5bb`).
+- `Scripts/size-baseline.json` and a local-only size budget test that fails when the executable grows more than 2% over the baseline (`afee5bb`).
+
+### Changed
+- Architecture and packaging fitness scanners moved out of the shipped libraries into the test-only `SwiftEditFitness` target; fitness tests now also check that shipped targets contain no fitness types. Constitution 1.10.0: `AR-001` lists `SwiftEditFitness` as test-only (`afee5bb`).
+- The executable is 174,864 bytes smaller (8,456,688 → 8,281,824, −2.1%; `__TEXT` −147,456 bytes). The 0.1.11 reference build predates some later commits on `main`, so part of the delta may come from them (`afee5bb`).
+
 ## [Unreleased] - 2026-12-14 UTC
 Branch: feature/plugin-runtime | Commit: 27cfa5d | Spec: 047-plugin-runtime-protocol-and-isolation
 
