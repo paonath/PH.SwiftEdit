@@ -103,11 +103,10 @@ struct ArchitectureFitnessTests {
         #expect(summary.violations.count == 3)
     }
 
-    @Test("P1: PackageManifestDumpValidator accepts the AR-001 plugin targets")
+    @Test("P1: PackageManifestDumpValidator accepts the AR-001 root plugin targets (protocol and Core live in Plugins/SDK)")
     func p1DumpPackageValidatorAcceptsPluginTargets() throws {
         let targets = [
-            "SwiftEditCore", "SwiftEditUI", "SwiftEditTests", "SwiftEditPluginProtocol",
-            "SwiftEditPluginCore", "SwiftEditPluginHost", "SwiftEditPluginFixture",
+            "SwiftEditCore", "SwiftEditUI", "SwiftEditTests", "SwiftEditPluginHost", "SwiftEditPluginFixture",
         ]
 
         let summary = try PackageManifestDumpValidator.validateDumpPackageJSON(Self.dumpJSON(targets: targets))
@@ -123,6 +122,44 @@ struct ArchitectureFitnessTests {
 
         #expect(summary.violations.count == 1)
         #expect(summary.violations.first?.reason.contains("SwiftEditRogueDaemon") == true)
+    }
+
+    @Test("N1 (049): protocol or Core declared again in the root manifest is rejected")
+    func n1RootRedeclaringSDKTargetIsRejected() throws {
+        // GIVEN a root dump declaring SwiftEditPluginProtocol next to the host
+        let data = Self.dumpJSON(targets: ["SwiftEditCore", "SwiftEditPluginHost", "SwiftEditPluginProtocol"])
+
+        // WHEN validating it
+        let summary = try PackageManifestDumpValidator.validateDumpPackageJSON(data)
+
+        // THEN the SDK-owned target is outside the root allowlist
+        #expect(summary.violations.count == 1)
+        #expect(summary.violations.first?.reason.contains("SwiftEditPluginProtocol") == true)
+    }
+
+    @Test("N8 (049): a shipped target depending on the SwiftEditPluginTesting product is rejected")
+    func n8ShippedTargetDependingOnPluginTestingIsRejected() throws {
+        // GIVEN SwiftEditUI and SwiftEditPluginHost depending on the SDK test-support product, and the test target too
+        let data = Data("""
+        {
+          "platforms": [{ "platformName": "macos", "version": "26.0" }, { "platformName": "ios", "version": "26.0" }],
+          "dependencies": [],
+          "targets": [
+            { "name": "SwiftEditUI", "type": "regular", "dependencies": [{ "product": ["SwiftEditPluginTesting", "SDK", null, null] }] },
+            { "name": "SwiftEditPluginHost", "type": "executable", "dependencies": [{ "product": ["SwiftEditPluginTesting", "SDK", null, null] }] },
+            { "name": "SwiftEditTests", "type": "test", "dependencies": [{ "product": ["SwiftEditPluginTesting", "SDK", null, null] }] }
+          ]
+        }
+        """.utf8)
+
+        // WHEN validating the dump-package JSON
+        let summary = try PackageManifestDumpValidator.validateDumpPackageJSON(data)
+
+        // THEN only the two shipped targets are flagged
+        #expect(summary.violations.count == 2)
+        #expect(summary.violations.allSatisfy { $0.reason.contains("SwiftEditPluginTesting") })
+        #expect(summary.violations.contains { $0.reason.contains("SwiftEditUI") })
+        #expect(summary.violations.contains { $0.reason.contains("SwiftEditPluginHost") })
     }
 
     @Test("P1 (048): shipped targets declare no fitness type and SwiftEditFitness is a declared target")

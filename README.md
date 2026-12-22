@@ -155,9 +155,11 @@ swift test --no-parallel
 open build/$(plutil -extract version raw -o - version.json)/SwiftEdit.app
 ```
 
-`swift test --no-parallel` is the full run, including UI windows, timing budgets and heavy documents: run it before merging or tagging. GitHub runs only the lean suite (`SWIFTEDIT_RELEASE_PIPELINE=1`).
+`swift test --no-parallel` is the full run, including UI windows, timing budgets and heavy documents. `Scripts/test-local.sh` runs it together with the plugin SDK and Template tests, plugin packaging and a signed catalog round-trip: run it before merging or tagging. GitHub runs only the lean suite (`SWIFTEDIT_RELEASE_PIPELINE=1`) and the plugin unit tests.
 
 Release builds apply `-Osize`, whole-module compilation, ThinLTO, dead-code stripping, and symbol stripping to keep `SwiftEdit.app` compact (~6.3 MB). Pushing a version tag builds `PH.SwiftEdit-<tag>-macOS-arm64.zip` and publishes it with its checksum through `.github/workflows/release.yml`.
+
+Plugins live in `Plugins/`: a dependency-free SDK, a template to copy and the scripts that package plugins and sign the plugin catalog. Plugin releases use their own tags (`plugin/<id>/v<version>`) and never trigger an app release; see [Writing plugins](Plugins/README.md).
 
 ## Documentation
 
@@ -167,6 +169,7 @@ Release builds apply `-Osize`, whole-module compilation, ThinLTO, dead-code stri
 | [Color schemes and layout](docs/design/color-schemes-and-zed-layout.md) | Color tokens, editor canvas, and layout |
 | [App icons](docs/design/assets/app-icons-riepilogo.md) | Logo master and icon sets for macOS and iOS |
 | [App Gap Analysis](docs/analysis/app-gap-analysis.md) | Feature matrix and engineering audit |
+| [Writing plugins](Plugins/README.md) | Plugin SDK, template, packaging and the signed plugin catalog |
 | [Constitution](openspec/Constitution.md) | Architecture, security, and testing rules of the project |
 
 ## License

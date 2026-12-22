@@ -16,15 +16,6 @@ let package = Package(
             name: "SwiftEditUI",
             targets: ["SwiftEditUI"]
         ),
-        .library(
-            name: "SwiftEditPluginProtocol",
-            targets: ["SwiftEditPluginProtocol"]
-        ),
-        // The library plugin authors link statically.
-        .library(
-            name: "PH.SwiftEdit.Plugin.Core",
-            targets: ["SwiftEditPluginCore"]
-        ),
         .executable(
             name: "SwiftEditPluginHost",
             targets: ["SwiftEditPluginHost"]
@@ -37,6 +28,9 @@ let package = Package(
         ),
     ],
     dependencies: [
+        // Plugin SDK (AR-001): protocol and Plugin.Core live in their own zero-dependency package,
+        // so plugin builds never resolve the app dependencies below.
+        .package(path: "Plugins/SDK"),
         .package(url: "https://github.com/swiftlang/swift-markdown.git", from: "0.5.0"),
         .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", from: "1.2.0"),
         // Diagnostics (AR-005, SEC-008): exact pins; used by SwiftEditUI only.
@@ -44,18 +38,9 @@ let package = Package(
         .package(url: "https://github.com/CocoaLumberjack/CocoaLumberjack.git", exact: "3.10.0"),
     ],
     targets: [
-        .target(
-            name: "SwiftEditPluginProtocol",
-            swiftSettings: [.swiftLanguageMode(.v6)]
-        ),
-        .target(
-            name: "SwiftEditPluginCore",
-            dependencies: ["SwiftEditPluginProtocol"],
-            swiftSettings: [.swiftLanguageMode(.v6)]
-        ),
         .executableTarget(
             name: "SwiftEditPluginHost",
-            dependencies: ["SwiftEditPluginProtocol"],
+            dependencies: [.product(name: "SwiftEditPluginProtocol", package: "SDK")],
             exclude: ["Info.plist"],
             swiftSettings: [.swiftLanguageMode(.v6)],
             linkerSettings: [
@@ -68,7 +53,7 @@ let package = Package(
         ),
         .target(
             name: "SwiftEditPluginFixture",
-            dependencies: ["SwiftEditPluginCore"],
+            dependencies: [.product(name: "PH.SwiftEdit.Plugin.Core", package: "SDK"), .product(name: "SwiftEditPluginProtocol", package: "SDK")],
             path: "Tests/SwiftEditPluginFixture",
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
@@ -93,7 +78,7 @@ let package = Package(
             name: "SwiftEditUI",
             dependencies: [
                 "SwiftEditCore",
-                "SwiftEditPluginProtocol",
+                .product(name: "SwiftEditPluginProtocol", package: "SDK"),
                 .product(name: "SwiftTerm", package: "SwiftTerm", condition: .when(platforms: [.macOS])),
                 .product(name: "Logging", package: "swift-log"),
                 .product(name: "CocoaLumberjack", package: "CocoaLumberjack"),
@@ -115,9 +100,9 @@ let package = Package(
             dependencies: [
                 "SwiftEditCore",
                 "SwiftEditUI",
-                "SwiftEditPluginProtocol",
+                .product(name: "SwiftEditPluginProtocol", package: "SDK"),
                 "SwiftEditPluginHost",
-                "SwiftEditPluginCore",
+                .product(name: "PH.SwiftEdit.Plugin.Core", package: "SDK"),
                 "SwiftEditPluginFixture",
                 "SwiftEditFitness",
                 .product(name: "Logging", package: "swift-log"),

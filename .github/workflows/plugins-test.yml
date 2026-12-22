@@ -1,0 +1,49 @@
+name: Plugins Test
+
+# Plugin packages build without the app dependencies, so they get their own fast workflow that runs
+# only when something under Plugins/ changes. test.yml still runs on every change, because the app
+# package depends on Plugins/SDK.
+on:
+  pull_request:
+    paths:
+      - "Plugins/**"
+  push:
+    branches:
+      - main
+      - develop
+    paths:
+      - "Plugins/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugins-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Cache plugin package builds
+        uses: actions/cache@v6
+        with:
+          path: |
+            Plugins/SDK/.build
+            Plugins/Template/.build
+          key: ${{ runner.os }}-plugins-${{ hashFiles('Plugins/**/Package.swift') }}-${{ hashFiles('Plugins/**/*.swift') }}
+          restore-keys: |
+            ${{ runner.os }}-plugins-${{ hashFiles('Plugins/**/Package.swift') }}-
+            ${{ runner.os }}-plugins-
+
+      - name: Test SDK
+        timeout-minutes: 10
+        run: swift test --package-path Plugins/SDK
+
+      - name: Test Template
+        timeout-minutes: 10
+        run: swift test --package-path Plugins/Template

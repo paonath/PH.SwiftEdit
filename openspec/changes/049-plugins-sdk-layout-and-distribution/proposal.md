@@ -31,7 +31,7 @@ Plugin authors can only build against the root package, which drags in swift-mar
 - Owner: Paolo Innocenti
 - Domain: apple-swift-macos, macos-plugin-isolation, ci-release-engineering
 - Reviewer: cyber-security-expert
-- Branch: main (implement on feature/plugins-sdk-layout-and-distribution)
+- Branch: main (implement on feature/plugins-sdk-layout-and-distribution) (implemented: feature/plugins-sdk-layout-and-distribution)
 - Manual-Steps: manual-steps.md (lang: it)
 - Modifies-Specs: plugin-runtime-and-isolation (REQ-001, REQ-003)
 - Constitutional-Rules: [AR-001, AR-005, API-003, API-005, API-006, SEC-003, SEC-005, SEC-008, TEST-001, TEST-006, TEST-008, SDD-001, SDD-006]

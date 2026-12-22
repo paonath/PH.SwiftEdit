@@ -47,3 +47,15 @@ Change 047 put `SwiftEditPluginProtocol` and `SwiftEditPluginCore` in the root p
 - Reviewer: cyber-security-expert (inline review by the planning agent, no separate agent run)
 - Date: 2026-12-22
 - Verdict: approved
+
+## Implementation Notes
+- Root lean suite: 631 → 624 tests at unit 1 (14 pure SDK tests moved to `Plugins/SDK`, 7 topology/architecture tests added); full ungated run through `Scripts/test-local.sh`: 635 tests in 157 suites, all 5 steps passed.
+- Root dependency identity for `.package(path: "Plugins/SDK")` is `SDK` (last path component), so products are referenced as `.product(name: ..., package: "SDK")`.
+- `PackageManifestDumpValidator` drops `SwiftEditPluginProtocol` and `SwiftEditPluginCore` from the root target allowlist and now also rejects test-only **products** (`SwiftEditPluginTesting`) on shipped targets.
+- `plugin-catalog` depends on `SwiftEditPluginProtocol` to reuse `PluginManifest.isValidID` and `isSemanticVersion`; metadata carries `file` and the tool builds `url = <base-url>/plugin/<id>/v<version>/<file>`.
+- `Plugins/Template` targets macOS only (plugins are macOS-only per `macos-plugin-isolation`).
+- Bug found during apply: a relative `--out` put the zip in the staging folder; fixed by resolving `--out` to an absolute path, covered by `p5RelativeOutPath`.
+- Deviation 3.3: `PluginCoreRuntimeTests` keep the scripted transport, because they assert raw protocol traffic (ids, `initialized`, log filtering) that the harness hides.
+- Deviation 6.3: no shared shell library; the two plugin scripts share only `usage`/`help` (about 10 lines).
+- Deviation 6.1/8.1: `CIGateFitness` has no local-only suite list; packaging and local-script suites are gated by `ReleasePipelineTestGate.shouldRunE2EUIAndStressTests` (same policy as change 048), so N5 drops the `[Security]` title tag.
+- `shellcheck` and `swiftlint` are not installed locally; no project formatter configuration exists, so the format gate was compiler warnings only.

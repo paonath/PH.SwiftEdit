@@ -26,7 +26,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .build
-          key: ${{ runner.os }}-spm-${{ hashFiles('Package.resolved', 'Package.swift') }}-${{ hashFiles('Sources/**', 'Tests/**') }}
+          key: ${{ runner.os }}-spm-${{ hashFiles('Package.resolved', 'Package.swift') }}-${{ hashFiles('Sources/**', 'Tests/**', 'Plugins/SDK/**') }}
           restore-keys: |
             ${{ runner.os }}-spm-${{ hashFiles('Package.resolved', 'Package.swift') }}-
             ${{ runner.os }}-spm-

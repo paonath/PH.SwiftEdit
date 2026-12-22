@@ -47,6 +47,57 @@ struct PluginManifestTests {
         #expect(throws: expected) { try PluginManifest.decode(data) }
     }
 
+    /// Manifest JSON with optional `kind`, `entry`, `minAppVersion` and `contributes` (change 049).
+    private static func manifest(kind: String?, entry: String?, minAppVersion: String? = nil, contributes: Bool = false) -> Data {
+        var fields = [
+            #""schemaVersion":1"#, #""id":"it.ph.font.sample""#, #""name":"Sample""#, #""version":"1.0.0""#,
+            #""protocolVersion":{"min":1,"max":1}"#, #""capabilities":[]"#,
+        ]
+        if let kind { fields.append(#""kind":"\#(kind)""#) }
+        if let entry { fields.append(#""entry":"\#(entry)""#) }
+        if let minAppVersion { fields.append(#""minAppVersion":"\#(minAppVersion)""#) }
+        if contributes { fields.append(#""contributes":{"commands":[{"id":"x"}]}"#) }
+        return Data("{\(fields.joined(separator: ","))}".utf8)
+    }
+
+    @Test("P1 (049): a manifest without kind is a library")
+    func p1MissingKindDefaultsToLibrary() throws {
+        let manifest = try PluginManifest.decode(Self.manifest())
+
+        #expect(manifest.kind == .library)
+        #expect(manifest.minAppVersion == nil)
+    }
+
+    @Test("P1 (049): an asset pack decodes without entry, with minAppVersion, ignoring contributes")
+    func p1AssetPackDecodes() throws {
+        let data = Self.manifest(kind: "assets", entry: nil, minAppVersion: "0.2.0", contributes: true)
+
+        let manifest = try PluginManifest.decode(data)
+
+        #expect(manifest.kind == .assets)
+        #expect(manifest.entry == nil)
+        #expect(manifest.minAppVersion == "0.2.0")
+    }
+
+    @Test("P1 (049): an explicit library with entry decodes")
+    func p1ExplicitLibraryDecodes() throws {
+        let manifest = try PluginManifest.decode(Self.manifest(kind: "library", entry: "sample.dylib"))
+
+        #expect(manifest.kind == .library)
+        #expect(manifest.entry == "sample.dylib")
+    }
+
+    @Test("N1 [Security] (049): invalid kind, entry and minAppVersion combinations are rejected", arguments: [
+        (manifest(kind: "script", entry: "x.dylib"), PluginManifestError.invalidKind),
+        (manifest(kind: "assets", entry: "x.dylib"), PluginManifestError.invalidEntry),
+        (manifest(kind: "library", entry: nil), PluginManifestError.invalidEntry),
+        (manifest(kind: nil, entry: nil), PluginManifestError.invalidEntry),
+        (manifest(kind: "library", entry: "x.dylib", minAppVersion: "latest"), PluginManifestError.invalidVersion),
+    ])
+    func n1InvalidKindCombinationsRejected(data: Data, expected: PluginManifestError) {
+        #expect(throws: expected) { try PluginManifest.decode(data) }
+    }
+
     @Test("N1 [Security]: manifest errors never carry a path or the rejected value")
     func n1ErrorsCarryNoPath() {
         let described = PluginManifestError.allCases.map(\.localizedDescription)

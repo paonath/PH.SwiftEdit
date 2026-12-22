@@ -1,0 +1,105 @@
+name: Plugins Release
+
+# Plugin releases are isolated from app releases: only `plugin/<id>/v<semver>` tags start this
+# workflow, and release.yml listens to `v*` tags only. There is no pull_request trigger, so code
+# from a fork can never run next to the catalog signing secret.
+on:
+  push:
+    tags:
+      - "plugin/**"
+
+permissions:
+  contents: write
+
+# One catalog update at a time: two plugin tags pushed together must not overwrite each other's entry.
+concurrency:
+  group: plugins-catalog
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      # Values from the tag are validated here and passed to later steps only through env, never
+      # interpolated into a shell line.
+      - name: Resolve plugin from tag
+        id: plugin
+        run: |
+          set -euo pipefail
+          pattern='^plugin/([a-z0-9-][a-z0-9.-]{2,63})/v((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?)$'
+          if [[ ! "$GITHUB_REF_NAME" =~ $pattern ]]; then
+            echo "::error::tag must be plugin/<id>/v<semver>"
+            exit 1
+          fi
+          id="${BASH_REMATCH[1]}"
+          version="${BASH_REMATCH[2]}"
+          matches=()
+          for manifest in Plugins/*/manifest.json; do
+            if [[ "$(plutil -extract id raw -o - "$manifest" 2>/dev/null || true)" == "$id" ]]; then
+              matches+=("$(dirname "$manifest")")
+            fi
+          done
+          if [[ ${#matches[@]} -ne 1 ]]; then
+            echo "::error::expected exactly one plugin folder with id $id"
+            exit 1
+          fi
+          {
+            echo "id=$id"
+            echo "version=$version"
+            echo "dir=${matches[0]}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Test plugin
+        timeout-minutes: 10
+        env:
+          PLUGIN_DIR: ${{ steps.plugin.outputs.dir }}
+        run: swift test --package-path "$PLUGIN_DIR"
+
+      # --expect-id and --expect-version make the build fail when the tag and manifest.json disagree.
+      - name: Package plugin
+        env:
+          PLUGIN_DIR: ${{ steps.plugin.outputs.dir }}
+          PLUGIN_ID: ${{ steps.plugin.outputs.id }}
+          PLUGIN_VERSION: ${{ steps.plugin.outputs.version }}
+        run: Plugins/Scripts/package-plugin.sh "$PLUGIN_DIR" --expect-id "$PLUGIN_ID" --expect-version "$PLUGIN_VERSION" --out .tmp/output/plugins
+
+      - name: Publish plugin release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" .tmp/output/plugins/*.zip .tmp/output/plugins/*.sha256 .tmp/output/plugins/*.json \
+            --title "$GITHUB_REF_NAME" --notes "Plugin package for the PH.SwiftEdit plugin catalog."
+
+      - name: Collect catalog metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p .tmp/catalog/meta
+          if ! gh release view plugins-catalog >/dev/null 2>&1; then
+            gh release create plugins-catalog --title "Plugin catalog" --latest=false \
+              --notes "Rolling plugin catalog: index.json, its Ed25519 signature and per-plugin metadata."
+          fi
+          gh release download plugins-catalog --pattern "*.json" --dir .tmp/catalog/meta --clobber || true
+          rm -f .tmp/catalog/meta/index.json
+          cp .tmp/output/plugins/*.json .tmp/catalog/meta/
+
+      # The only step that sees the signing key, and only as an environment value read by plugin-catalog.
+      - name: Merge and sign catalog
+        env:
+          PLUGIN_CATALOG_SIGNING_KEY: ${{ secrets.PLUGIN_CATALOG_SIGNING_KEY }}
+        run: Plugins/Scripts/make-catalog.sh --input .tmp/catalog/meta --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download" --output-dir .tmp/catalog/out
+
+      - name: Upload catalog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload plugins-catalog .tmp/catalog/out/index.json .tmp/catalog/out/index.json.sig .tmp/output/plugins/*.json --clobber
+
+      - name: Clean temporary build artifacts
+        if: always()
+        run: rm -rf .tmp

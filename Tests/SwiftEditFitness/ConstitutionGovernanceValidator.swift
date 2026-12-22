@@ -44,7 +44,8 @@ public enum ConstitutionGovernanceValidator {
     /// `1.8.0` amends `AR-005` (MINOR): exact-pinned `swift-log` and `CocoaLumberjack` in `SwiftEditUI` for file-only diagnostics.
     /// `1.9.0` activates `05-api-contracts` for local plugin IPC and amends `AR-001`, `SEC-001` & `SEC-004` (MINOR).
     /// `1.10.0` amends `AR-001` (MINOR): test-only `SwiftEditFitness` target; shipped targets carry no fitness code.
-    private static let expectedConstitutionVersion = "1.10.0"
+    /// `1.11.0` amends `AR-001` (MINOR): protocol and Plugin.Core move to the zero-dependency `Plugins/SDK` package; `SwiftEditPluginTesting` is test-only.
+    private static let expectedConstitutionVersion = "1.11.0"
     private static let pluginContractArea = "05-api-contracts/"
     private static let requiredSyncRows: [(version: String, rules: [String])] = [
         ("1.3.0", ["UI-001", "DATA-004", "SEC-004"]),
@@ -55,6 +56,7 @@ public enum ConstitutionGovernanceValidator {
         ("1.8.0", ["AR-005"]),
         ("1.9.0", ["API-001", "AR-001", "SEC-001", "SEC-004"]),
         ("1.10.0", ["AR-001"]),
+        ("1.11.0", ["AR-001"]),
     ]
     private static let maxConstitutionLines = 45
     private static let maxMiniIndexLines = 25

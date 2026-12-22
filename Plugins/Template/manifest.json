@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "it.ph.template",
+  "name": "Template",
+  "version": "0.1.0",
+  "kind": "library",
+  "protocolVersion": { "min": 1, "max": 1 },
+  "entry": "libTemplatePlugin.dylib",
+  "capabilities": []
+}

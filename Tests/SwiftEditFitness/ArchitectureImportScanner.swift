@@ -301,8 +301,6 @@ public enum PackageManifestDumpValidator {
         "SwiftEditCore",
         "SwiftEditUI",
         "SwiftEditTests",
-        "SwiftEditPluginProtocol",
-        "SwiftEditPluginCore",
         "SwiftEditPluginHost",
         "SwiftEditPluginFixture",
         "SwiftEditFitness",
@@ -310,6 +308,9 @@ public enum PackageManifestDumpValidator {
 
     /// Test-support targets that only `test` targets may depend on (`AR-001`).
     private static let testOnlyTargets: Set<String> = ["SwiftEditFitness"]
+
+    /// Test-support products of `Plugins/SDK` that only `test` targets may depend on (`AR-001`).
+    private static let testOnlyProducts: Set<String> = ["SwiftEditPluginTesting"]
 
     private struct DumpPackagePayload: Decodable, Sendable {
         let platforms: [DumpPlatform]?
@@ -444,11 +445,18 @@ public enum PackageManifestDumpValidator {
     ) {
         guard target.type != "test" else { return }
         for depEntry in target.dependencies ?? [] {
-            guard let depTarget = depEntry.byName?.first ?? nil, testOnlyTargets.contains(depTarget) else { continue }
-            violations.append(ArchitectureFitnessViolation(
-                filePath: "Package.swift",
-                reason: "Shipped target '\(target.name)' must not depend on test-only target '\(depTarget)' (AR-001)"
-            ))
+            if let depTarget = depEntry.byName?.first ?? nil, testOnlyTargets.contains(depTarget) {
+                violations.append(ArchitectureFitnessViolation(
+                    filePath: "Package.swift",
+                    reason: "Shipped target '\(target.name)' must not depend on test-only target '\(depTarget)' (AR-001)"
+                ))
+            }
+            if let product = depEntry.product?.first ?? nil, testOnlyProducts.contains(product) {
+                violations.append(ArchitectureFitnessViolation(
+                    filePath: "Package.swift",
+                    reason: "Shipped target '\(target.name)' must not depend on test-only product '\(product)' (AR-001)"
+                ))
+            }
         }
     }
 

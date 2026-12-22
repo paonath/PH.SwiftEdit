@@ -1,9 +1,10 @@
 name: Release
 
+# App releases only: plugin tags (plugin/<id>/v<semver>) are handled by plugins-release.yml.
 on:
   push:
     tags:
-      - "*"
+      - "v*"
 
 permissions:
   contents: write
