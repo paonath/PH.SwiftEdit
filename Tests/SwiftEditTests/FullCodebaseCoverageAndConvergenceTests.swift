@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftEditFitness
 import SwiftUI
 import Testing
 import UniformTypeIdentifiers

@@ -1,8 +1,8 @@
 ---
 project_name: "PH.SwiftEdit"
-version: "1.9.0"
+version: "1.10.0"
 ratified: "2026-11-17"
-last_amended: "2026-12-14"
+last_amended: "2026-12-22"
 primary_stack: "Swift 6.4+ / macOS 26+ & iOS 26+ Readiness (SwiftPM + SwiftUI + TextKit 2)"
 spec_root: "openspec"
 single_reference_lock: true
@@ -37,3 +37,4 @@ single_reference_lock: true
 | `1.7.0` | `2026-11-23` | `UI-001 (Zed-neutral chrome with Purple accent tokens, unchanged Concept E2 logo, in-code line icon set replacing SF Symbols)` | `index.yml synced` |
 | `1.8.0` | `2026-12-14` | `AR-005 (Allow exact-pinned swift-log and CocoaLumberjack in SwiftEditUI for file-only diagnostics; record the SwiftTerm allowance from 1.6.0)` | `index.yml synced` |
 | `1.9.0` | `2026-12-14` | `API-001, AR-001, SEC-001, SEC-004 (Activate 05-api-contracts for local plugin IPC; plugin targets; helper-only entitlements; sandboxed plugin helper subprocess)` | `index.yml synced` |
+| `1.10.0` | `2026-12-22` | `AR-001 (Test-only SwiftEditFitness target holds architecture, packaging and size fitness code; shipped targets carry none)` | `index.yml synced` |

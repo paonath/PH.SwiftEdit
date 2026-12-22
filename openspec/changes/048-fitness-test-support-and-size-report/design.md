@@ -36,3 +36,12 @@ Fitness scanners and validators sit in `SwiftEditCore` and `SwiftEditUI` but are
 - Reviewer: cyber-security-expert (inline review by the planning agent, no separate agent run)
 - Date: 2026-12-22
 - Verdict: approved
+
+## Measured Results
+- Method: `Scripts/size-report.sh` on a Release build of this change (link map via `SWIFTEDIT_LINK_MAP`) against the staged `build/0.1.11/SwiftEdit.app` (built 2026-12-14); the original `build/0.1.11` was backed up and restored unchanged.
+- Executable: 8,456,688 → 8,281,824 bytes (−174,864, −2.1%); `__TEXT` segment −147,456 bytes; app bundle −174,867 bytes; resources unchanged.
+- The previous build predates later commits on `main`, so part of the delta may come from them; the fitness relocation is the only size-relevant source change in this change.
+- Largest `__TEXT` modules after the change: SwiftEditUI 3.37 MB, SwiftTerm 1.61 MB, SwiftEditCore 0.84 MB, Markdown 0.46 MB.
+- `Scripts/size-baseline.json` records 8,281,824 bytes as the new budget reference.
+- Deviation: per `myspec-apply`, `CHANGELOG.md` is updated by `myspec-archive`, not in task 3.3.
+- Deviation: the script tests are local-only, so N2 drops the `[Security]` title tag (CI gate policy forbids gating security tests); `shellcheck` was not available locally.

@@ -14,6 +14,9 @@
 #                      DerivedData (.build/xcode-compact) so Xcode's -Onone Debug cache is untouched; DEBUG flag kept.
 #   Debug --debuggable -Onone code for step-by-step debugging and assert(); still dead-stripped with a dSYM.
 #
+# Environment:
+#   SWIFTEDIT_LINK_MAP  When set, the app link map is copied to this path (used by size-report.sh).
+#
 # Exit Codes:
 #   0 - Info.plist stamped, application built, and staged into build/<FULL_VERSION>/
 #   1 - Invalid arguments, missing files/tools, or build failure
@@ -180,6 +183,10 @@ prepare_xcodebuild_args() {
     if [[ -n "$OPT_DERIVED_DATA" ]]; then
         XCODEBUILD_BASE_ARGS+=(-derivedDataPath "$OPT_DERIVED_DATA")
     fi
+    if [[ -n "${SWIFTEDIT_LINK_MAP:-}" ]]; then
+        # One map per target in its own temp dir, so the helper link never overwrites the app map.
+        XCODEBUILD_BASE_ARGS+=("LD_GENERATE_MAP_FILE=YES" "LD_MAP_FILE_PATH=\$(TARGET_TEMP_DIR)/\$(PRODUCT_NAME)-LinkMap.txt")
+    fi
 
     XCODEBUILD_ARGS=("${XCODEBUILD_BASE_ARGS[@]}")
     if [[ "$OPT_DO_CLEAN" == "true" ]]; then
@@ -221,6 +228,17 @@ stage_built_product() {
     rm -rf -- "${staged_dsym:?}"
     if [[ -d "$source_dsym" ]]; then
         ditto "$source_dsym" "$staged_dsym"
+    fi
+    if [[ -n "${SWIFTEDIT_LINK_MAP:-}" ]]; then
+        local temp_dir app_name
+        temp_dir="$(printf '%s\n' "$build_settings" | awk -F ' = ' '/^[[:space:]]*TARGET_TEMP_DIR = / { print $2; exit }')"
+        app_name="$(printf '%s\n' "$build_settings" | awk -F ' = ' '/^[[:space:]]*PRODUCT_NAME = / { print $2; exit }')"
+        if [[ -f "${temp_dir}/${app_name}-LinkMap.txt" ]]; then
+            mkdir -p "$(dirname "$SWIFTEDIT_LINK_MAP")"
+            cp -- "${temp_dir}/${app_name}-LinkMap.txt" "$SWIFTEDIT_LINK_MAP"
+        else
+            printf 'Warning: link map not found at %s\n' "${temp_dir}/${app_name}-LinkMap.txt" >&2
+        fi
     fi
     printf '==> Build complete (%s): %s (%s)\n' "$configuration" "$staged_app" "$(du -sh "$staged_app" | awk '{print $1}')"
 }

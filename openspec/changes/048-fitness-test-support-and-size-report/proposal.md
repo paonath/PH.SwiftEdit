@@ -25,7 +25,7 @@ Architecture and packaging fitness code (`Sources/SwiftEditCore/ArchitectureFitn
 - Owner: Paolo Innocenti
 - Domain: apple-swift-macos, app-size-engineering
 - Reviewer: cyber-security-expert
-- Branch: main (implement on feature/fitness-test-support-and-size-report)
+- Branch: main (implement on feature/fitness-test-support-and-size-report) (implemented: main)
 - Manual-Steps: none
 - Modifies-Specs: none
 - Constitutional-Rules: [AR-001, AR-002, AR-005, TEST-001, TEST-006, TEST-008, SDD-001, SDD-006]

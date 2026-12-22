@@ -72,6 +72,13 @@ let package = Package(
             path: "Tests/SwiftEditPluginFixture",
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
+        // Test-only architecture, packaging and size fitness code (AR-001): never a product, never shipped.
+        .target(
+            name: "SwiftEditFitness",
+            dependencies: ["SwiftEditCore"],
+            path: "Tests/SwiftEditFitness",
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
         .target(
             name: "SwiftEditCore",
             dependencies: [
@@ -112,6 +119,7 @@ let package = Package(
                 "SwiftEditPluginHost",
                 "SwiftEditPluginCore",
                 "SwiftEditPluginFixture",
+                "SwiftEditFitness",
                 .product(name: "Logging", package: "swift-log"),
                 .product(name: "CocoaLumberjack", package: "CocoaLumberjack"),
                 .product(name: "CocoaLumberjackSwiftLogBackend", package: "CocoaLumberjack"),

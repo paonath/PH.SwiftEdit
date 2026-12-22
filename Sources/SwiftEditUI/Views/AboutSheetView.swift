@@ -36,19 +36,6 @@ public struct AboutSheetDescriptor: Equatable, Sendable {
         self.licenseURL = licenseURL
     }
 
-    /// Parses a `version.json` (`Nerdbank.GitVersioning`) payload via `InfoPlistVersionStamper` into an `AboutSheetDescriptor` (`AR-014`).
-    public static func resolve(versionManifestData: Data) throws -> AboutSheetDescriptor {
-        let stamp = try InfoPlistVersionStamper.parseVersionDescriptor(from: versionManifestData)
-        return AboutSheetDescriptor(
-            appName: officialAppName,
-            shortVersion: stamp.shortVersionString,
-            fullVersion: stamp.fullBuildVersionString,
-            repositoryURL: officialRepositoryURL,
-            licenseName: officialLicenseName,
-            licenseURL: officialLicenseURL
-        )
-    }
-
     /// Resolves runtime bundle version strings from `Bundle.main` with deterministic fallback (`AR-014`).
     public static func resolveFromMainBundle() -> AboutSheetDescriptor {
         let short = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.0.1"

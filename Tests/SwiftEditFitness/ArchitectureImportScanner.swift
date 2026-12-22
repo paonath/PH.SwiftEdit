@@ -1,4 +1,5 @@
 import Foundation
+import SwiftEditCore
 
 /// Immutable diagnostic representing a constitutional import or dependency boundary violation (`AR-002`, `AR-005`).
 public struct ArchitectureFitnessViolation: Sendable, Equatable {
@@ -304,7 +305,11 @@ public enum PackageManifestDumpValidator {
         "SwiftEditPluginCore",
         "SwiftEditPluginHost",
         "SwiftEditPluginFixture",
+        "SwiftEditFitness",
     ]
+
+    /// Test-support targets that only `test` targets may depend on (`AR-001`).
+    private static let testOnlyTargets: Set<String> = ["SwiftEditFitness"]
 
     private struct DumpPackagePayload: Decodable, Sendable {
         let platforms: [DumpPlatform]?
@@ -327,6 +332,7 @@ public enum PackageManifestDumpValidator {
 
     private struct DumpTarget: Decodable, Sendable {
         let name: String
+        let type: String?
         let dependencies: [DumpTargetDependency]?
     }
 
@@ -401,6 +407,7 @@ public enum PackageManifestDumpValidator {
             if target.name == "SwiftEditCore" {
                 manifestAuditCoreDependencies(target.dependencies ?? [], into: &violations)
             }
+            manifestAuditTestOnlyDependencies(of: target, into: &violations)
         }
 
         return PackageManifestSummary(
@@ -428,6 +435,20 @@ public enum PackageManifestDumpValidator {
                     reason: "SwiftEditCore depends on non-allowlisted product package '\(pkgName)' (AR-005)"
                 ))
             }
+        }
+    }
+
+    private static func manifestAuditTestOnlyDependencies(
+        of target: DumpTarget,
+        into violations: inout [ArchitectureFitnessViolation]
+    ) {
+        guard target.type != "test" else { return }
+        for depEntry in target.dependencies ?? [] {
+            guard let depTarget = depEntry.byName?.first ?? nil, testOnlyTargets.contains(depTarget) else { continue }
+            violations.append(ArchitectureFitnessViolation(
+                filePath: "Package.swift",
+                reason: "Shipped target '\(target.name)' must not depend on test-only target '\(depTarget)' (AR-001)"
+            ))
         }
     }
 
