@@ -4,6 +4,12 @@
 always_read:
   - "openspec/Constitution.md"
 specs:
+  - id: "048-fitness-test-support-and-size-report"
+    status: "draft"
+    date: "2026-12-22"
+    capabilities: ["app-size-budget-and-fitness-isolation"]
+    path: "openspec/changes/048-fitness-test-support-and-size-report"
+    summary: "Fitness code moved to test-only SwiftEditFitness target; local Release size report and size budget"
   - id: "047-plugin-runtime-protocol-and-isolation"
     status: "implemented"
     date: "2026-12-14"
