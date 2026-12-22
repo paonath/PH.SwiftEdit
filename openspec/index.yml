@@ -4,6 +4,12 @@
 always_read:
   - "openspec/Constitution.md"
 specs:
+  - id: "049-plugins-sdk-layout-and-distribution"
+    status: "draft"
+    date: "2026-12-22"
+    capabilities: ["plugin-sdk-and-distribution", "plugin-runtime-and-isolation"]
+    path: "openspec/changes/049-plugins-sdk-layout-and-distribution"
+    summary: "Zero-dep Plugins/SDK package, testing harness, template, plugin packaging and Ed25519-signed catalog"
   - id: "045-durable-release-pipeline-timing-fitness-and-parity"
     status: "implemented"
     date: "2026-12-22"
