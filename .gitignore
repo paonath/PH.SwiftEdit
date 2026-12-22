@@ -73,3 +73,5 @@ specs/**/.env*
 tokensave/**
 reasoning/**
 .openspec/**
+# Python bytecode caches
+__pycache__/
