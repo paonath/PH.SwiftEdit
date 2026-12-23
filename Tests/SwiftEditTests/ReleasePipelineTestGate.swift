@@ -34,8 +34,10 @@ enum WorkflowTestPolicy {
     }
 
     static func violations(in yaml: String, named name: String) -> [String] {
-        let testSteps = steps(of: yaml).filter { step in step.contains { $0.contains("swift test") } }
-        let commands = testSteps.flatMap { $0 }.filter { $0.contains("swift test") }
+        // Plugin package runs (`--package-path`) are separate packages, not a second root pass.
+        let isRootTest: (String) -> Bool = { $0.contains("swift test") && !$0.contains("--package-path") }
+        let testSteps = steps(of: yaml).filter { step in step.contains(where: isRootTest) }
+        let commands = testSteps.flatMap { $0 }.filter(isRootTest)
         let step = testSteps.first ?? []
         let checks: [(Bool, String)] = [
             (commands == ["run: swift test --no-parallel"], "needs exactly one `swift test --no-parallel` pass"),
