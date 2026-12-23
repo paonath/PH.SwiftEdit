@@ -6,7 +6,9 @@
 | :--- | :--- | :--- | :--- |
 | TestWorkflowRunnerPolicy | P10 | N10 | `CIRunnerPolicyFitnessTests` (root, CI) |
 | ReleaseWorkflowRunnerPinning | P11 | N11 (security) | `CIRunnerPolicyFitnessTests` (root, CI) |
-| RunnerGuard | P12 | N12 | `CIRunnerPolicyFitnessTests` (root, CI; spawns `/bin/sh`) |
+| RunnerGuard | P12 | N12 | `CIRunnerPolicyFitnessTests` (root, CI; spawns `/bin/bash`) |
+| XcodeToolchainParity | P13 | N13 | `CIRunnerPolicyFitnessTests` (root, CI; temp `GITHUB_ENV` and apps folder) |
+| SinglePullRequestJob | P14 | N14 | `CIRunnerPolicyFitnessTests`, `ReleasePipelineTestGateTests` (root, CI) |
 
 ## 2. Test Automation Strategy & Commands
 - Rules: `TEST-001`, `TEST-008`, `SEC-005`
@@ -16,7 +18,8 @@
 
 ## 3. Testability Seams & Test Doubles
 - Workflow policy: pure functions over YAML text; live files for P paths, inline fixture strings for N paths.
-- Guard: environment overrides `SWIFTEDIT_RUNNER_OS_VERSION` and `SWIFTEDIT_RUNNER_ARCH` replace `sw_vers` and `uname`; no mocks.
+- Guard: environment overrides `SWIFTEDIT_RUNNER_OS_VERSION`, `SWIFTEDIT_RUNNER_ARCH` and `SWIFTEDIT_RUNNER_XCODE_VERSION` replace `sw_vers`, `uname` and `xcodebuild`; `SWIFTEDIT_XCODE_APPS_DIR` and `GITHUB_ENV` point at temp paths; no mocks.
+- Parity check: a clean clone of the pull request head with the exact workflow commands (lean root, SDK, Template) before pushing.
 
 ## 4. AI-Readiness Verification
-- Every requirement (REQ-008..010) maps to one P and one N scenario and one test unit; tasks cite constitution rules; no secret values in tests or fixtures.
+- Every requirement (REQ-008..012) maps to one P and one N scenario and one test unit; tasks cite constitution rules; no secret values in tests or fixtures.

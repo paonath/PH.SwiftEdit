@@ -21,10 +21,24 @@
 - [x] 3.3 [REFACTOR] TASK-003-REFACTOR: share the `runs-on` line extraction between both policies; verify tests stay green (`paths: [P11, N11]`) [Const: TEST-001 (06-testing-fitness/tdd-and-unit-testing.md)]
 - [x] 3.4 [DOC] TASK-003-DOC: write a concise English comment in `release.yml` and `plugins-release.yml` on why `runs-on` stays literal (`paths: [P11, N11]`) [Const: SEC-005 (07-security-privacy/secrets-and-supply-chain.md)]
 
-## 4. Unit: ManualOperations
+## 4. Unit: XcodeToolchainParity
 
-- [ ] 4.1 [MANUAL] TASK-054-MANUAL: execute `manual-steps.md` (merge into the PR #3 branch, dispatch Test and Plugins Test, optional `MACOS_RUNNER`, update PR #4) and confirm completion via qa
+- [x] 4.1 [RED] TASK-004-RED: write guard tests for `.xcode-version` (local match → 0; local 26.6 → 1 naming `.xcode-version`; CI mode with temp `Xcode_<pin>.app` → 0 and `DEVELOPER_DIR` in temp `GITHUB_ENV`; CI mode without the app and active 26.6 → 1, no `DEVELOPER_DIR`) plus policy checks (pin format, guard after checkout in all four workflows); verify they fail (`paths: [P13, N13] · priority: critical`) [Const: TEST-008 (06-testing-fitness/architecture-fitness-and-quality.md)]
+- [x] 4.2 [GREEN] TASK-004-GREEN: add `.xcode-version` (`27.2`), rewrite the guard in bash with Xcode selection and comparison, run it first in `release.yml` and `plugins-release.yml` and in `Scripts/test-local.sh`; switch labels to `xcode-27`; verify path tests pass (`paths: [P13, N13]`) [Const: TEST-008 (06-testing-fitness/architecture-fitness-and-quality.md)]
+- [x] 4.3 [REFACTOR] TASK-004-REFACTOR: keep the guard to one readable flow (detect, select, compare); verify all guard tests stay green (`paths: [P13, N13]`) [Const: TEST-001 (06-testing-fitness/tdd-and-unit-testing.md)]
+- [x] 4.4 [DOC] TASK-004-DOC: update the guard and `test-local.sh` headers and the README/Help CI note (pinned Xcode, `xcode-27`, how to bump `.xcode-version`) (`paths: [P13, N13]`) [Const: TEST-008 (06-testing-fitness/architecture-fitness-and-quality.md)]
 
-## 5. Unit: LivingSpecificationReconciliation
+## 5. Unit: SinglePullRequestJob
 
-- [ ] 5.1 [SYNC] TASK-054-SYNC: Execute /myspec-sync 054-ci-runner-resilience to reconcile delta changes into openspec/specs/release-pipeline-and-test-gating/spec.md
+- [x] 5.1 [RED] TASK-005-RED: write policy tests (live `test.yml` runs SDK and Template steps, live `plugins-test.yml` has no `pull_request`; fixtures for each missing step and for a `pull_request` trigger) and a `WorkflowTestPolicy` case where `--package-path` runs do not count as root passes; verify they fail (`paths: [P14, N14] · priority: high`) [Const: TEST-008 (06-testing-fitness/architecture-fitness-and-quality.md)]
+- [x] 5.2 [GREEN] TASK-005-GREEN: add the SDK and Template steps to `test.yml`, drop `pull_request` from `plugins-test.yml`, make `WorkflowTestPolicy` ignore `--package-path` runs; verify path tests and existing workflow tests pass (`paths: [P14, N14]`) [Const: TEST-008 (06-testing-fitness/architecture-fitness-and-quality.md)]
+- [x] 5.3 [REFACTOR] TASK-005-REFACTOR: refactor; verify root suite stays green and a clean-clone run of the workflow commands passes (`paths: [P14, N14]`) [Const: TEST-001 (06-testing-fitness/tdd-and-unit-testing.md)]
+- [x] 5.4 [DOC] TASK-005-DOC: write concise English workflow comments (why one job per pull request) (`paths: [P14, N14]`) [Const: TEST-008 (06-testing-fitness/architecture-fitness-and-quality.md)]
+
+## 6. Unit: ManualOperations
+
+- [ ] 6.1 [MANUAL] TASK-054-MANUAL: execute `manual-steps.md` (merge into the PR #3 branch, dispatch Test and Plugins Test, optional `MACOS_RUNNER`, update PR #4) and confirm completion via qa
+
+## 7. Unit: LivingSpecificationReconciliation
+
+- [ ] 7.1 [SYNC] TASK-054-SYNC: Execute /myspec-sync 054-ci-runner-resilience to reconcile delta changes into openspec/specs/release-pipeline-and-test-gating/spec.md

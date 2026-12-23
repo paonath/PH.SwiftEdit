@@ -1,30 +1,63 @@
 import Foundation
 import Testing
 
-/// Runs `Scripts/ci/check-macos-runner.sh` with the detected OS version and architecture overridden.
+/// Runs `Scripts/ci/check-macos-runner.sh` with the detected OS version, architecture and Xcode overridden.
 enum RunnerGuardHarness {
-    struct Outcome { let status: Int32; let output: String }
+    struct Outcome { let status: Int32; let output: String; let githubEnv: String }
 
-    static func run(version: String, arch: String) throws -> Outcome {
+    /// The Xcode version pinned in `.xcode-version`, trimmed.
+    static var pinnedXcode: String {
+        let url = RepoRootLocator.rootURL.appendingPathComponent(".xcode-version")
+        return ((try? String(contentsOf: url, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// - Parameters:
+    ///   - xcode: active Xcode version reported to the guard; `nil` means the pinned version.
+    ///   - ciApps: when set, runs in CI mode (`GITHUB_ACTIONS=true`) with this apps folder name created in a
+    ///     temp directory; `installPinnedApp` adds `Xcode_<pinned>.app` to it.
+    static func run(version: String = "26.2", arch: String = "arm64", xcode: String? = nil,
+                    ciMode: Bool = false, installPinnedApp: Bool = false) throws -> Outcome {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("runner-guard-\(UUID().uuidString)")
+        let apps = temp.appendingPathComponent("Applications")
+        let envFile = temp.appendingPathComponent("github_env")
+        try FileManager.default.createDirectory(at: apps, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        try Data().write(to: envFile)
+        try installPinnedApp ? FileManager.default.createDirectory(
+            at: apps.appendingPathComponent("Xcode_\(pinnedXcode).app/Contents/Developer"), withIntermediateDirectories: true) : ()
+
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.executableURL = URL(fileURLWithPath: "/bin/bash")
         process.arguments = [RepoRootLocator.rootURL.appendingPathComponent("Scripts/ci/check-macos-runner.sh").path]
-        process.environment = ["PATH": "/usr/bin:/bin", "SWIFTEDIT_RUNNER_OS_VERSION": version, "SWIFTEDIT_RUNNER_ARCH": arch]
+        process.environment = [
+            "PATH": "/usr/bin:/bin",
+            "SWIFTEDIT_RUNNER_OS_VERSION": version,
+            "SWIFTEDIT_RUNNER_ARCH": arch,
+            "SWIFTEDIT_RUNNER_XCODE_VERSION": xcode ?? pinnedXcode,
+            "SWIFTEDIT_XCODE_APPS_DIR": apps.path,
+            "GITHUB_ENV": envFile.path,
+            "GITHUB_ACTIONS": ciMode ? "true" : "false",
+        ]
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
         try process.run()
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        return Outcome(status: process.terminationStatus, output: String(decoding: data, as: UTF8.self))
+        let written = (try? String(contentsOf: envFile, encoding: .utf8)) ?? ""
+        return Outcome(status: process.terminationStatus, output: String(decoding: data, as: UTF8.self), githubEnv: written)
+    }
+
+    static func developerDir(appsRootContaining outcome: Outcome) -> Bool {
+        outcome.githubEnv.contains("DEVELOPER_DIR=") && outcome.githubEnv.contains("/Xcode_\(pinnedXcode).app/Contents/Developer")
     }
 }
 
 /// Runner selection rules (change 054): test workflows can be re-run by hand and moved with the
 /// `MACOS_RUNNER` repository variable; workflows that receive signing secrets keep a literal runner.
 enum CIRunnerPolicy {
-    static let variableRunner = "runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}"
-    static let pinnedRunner = "runs-on: macos-26"
+    static let variableRunner = "runs-on: ${{ vars.MACOS_RUNNER || 'xcode-27' }}"
+    static let pinnedRunner = "runs-on: xcode-27"
     static let guardCommand = "run: Scripts/ci/check-macos-runner.sh"
 
     static func runsOnLines(_ yaml: String) -> [String] {
@@ -57,10 +90,26 @@ enum CIRunnerPolicy {
         return checks.filter { !$0.0 }.map { "\(name): \($0.1)" }
     }
 
+    static let sdkTestCommand = "run: swift test --package-path Plugins/SDK"
+    static let templateTestCommand = "run: swift test --package-path Plugins/Template"
+
+    /// One macOS job per pull request: test.yml also runs the plugin packages, plugins-test.yml stays off PRs.
+    static func pullRequestJobViolations(testYAML: String, pluginsTestYAML: String) -> [String] {
+        let testLines = PluginWorkflowPolicy.trimmedLines(testYAML)
+        let checks: [(Bool, String)] = [
+            (testLines.contains(sdkTestCommand), "test.yml: must also run \(sdkTestCommand)"),
+            (testLines.contains(templateTestCommand), "test.yml: must also run \(templateTestCommand)"),
+            (!PluginWorkflowPolicy.trimmedLines(pluginsTestYAML).contains { $0.hasPrefix("pull_request") },
+             "plugins-test.yml: must not trigger on pull_request (test.yml covers pull requests in one job)"),
+        ]
+        return checks.filter { !$0.0 }.map(\.1)
+    }
+
     static func releaseWorkflowViolations(_ yaml: String, name: String) -> [String] {
         let checks: [(Bool, String)] = [
             (runsOnLines(yaml) == [pinnedRunner], "must keep the literal \(pinnedRunner)"),
             (!hasManualTrigger(yaml), "must not declare workflow_dispatch"),
+            (guardFollowsCheckout(yaml), "must run Scripts/ci/check-macos-runner.sh right after checkout, before swift"),
         ]
         return checks.filter { !$0.0 }.map { "\(name): \($0.1)" }
     }
@@ -76,7 +125,7 @@ enum CIRunnerFixtures {
       contents: read
     jobs:
       test:
-        runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
+        runs-on: ${{ vars.MACOS_RUNNER || 'xcode-27' }}
         steps:
           - name: Check out repository
             uses: actions/checkout@v7
@@ -89,6 +138,42 @@ enum CIRunnerFixtures {
     """
     static let guardStep = "\n      - name: Check runner\n        run: Scripts/ci/check-macos-runner.sh\n"
 
+    static let pluginSteps = """
+
+          - name: Test plugin SDK
+            run: swift test --package-path Plugins/SDK
+
+          - name: Test plugin Template
+            run: swift test --package-path Plugins/Template
+    """
+    static let pullRequestTestWorkflow = testWorkflow + pluginSteps
+
+    static let pluginsTestWorkflow = """
+    on:
+      push:
+        paths:
+          - "Plugins/**"
+      workflow_dispatch:
+    """
+
+    /// Root lean pass followed by a plugin package run: still exactly one root `swift test --no-parallel` pass.
+    static let leanPassWithPackageRun = """
+    steps:
+          - name: Cache
+            with:
+              restore-keys: |
+                ${{ runner.os }}-spm-
+
+          - name: Run lean SwiftPM tests
+            timeout-minutes: 10
+            env:
+              SWIFTEDIT_RELEASE_PIPELINE: "1"
+            run: swift test --no-parallel
+
+          - name: Test plugin SDK
+            run: swift test --package-path Plugins/SDK
+    """
+
     static let releaseWorkflow = """
     on:
       push:
@@ -96,10 +181,13 @@ enum CIRunnerFixtures {
           - "v*"
     jobs:
       release:
-        runs-on: macos-26
+        runs-on: xcode-27
         steps:
           - name: Check out repository
             uses: actions/checkout@v7
+
+          - name: Check runner
+            run: Scripts/ci/check-macos-runner.sh
     """
 }
 
@@ -150,7 +238,7 @@ struct CIRunnerPolicyFitnessTests {
 
     @Test("N10: a test workflow that cannot be re-run, moved or guarded is reported", arguments: [
         (CIRunnerFixtures.testWorkflow.replacingOccurrences(of: "  workflow_dispatch:\n", with: ""), "workflow_dispatch trigger"),
-        (CIRunnerFixtures.testWorkflow.replacingOccurrences(of: "${{ vars.MACOS_RUNNER || 'macos-26' }}", with: "macos-26"), "must run on"),
+        (CIRunnerFixtures.testWorkflow.replacingOccurrences(of: "${{ vars.MACOS_RUNNER || 'xcode-27' }}", with: "xcode-27"), "must run on"),
         (CIRunnerFixtures.testWorkflow.replacingOccurrences(of: "  workflow_dispatch:\n", with: "  workflow_dispatch:\n    inputs:\n      ref:\n        type: string\n"), "must not declare inputs"),
         (CIRunnerFixtures.testWorkflow.replacingOccurrences(of: CIRunnerFixtures.guardStep, with: ""), "check-macos-runner.sh"),
         (CIRunnerFixtures.testWorkflow.replacingOccurrences(of: "contents: read", with: "contents: write"), "contents: read"),
@@ -166,7 +254,7 @@ struct CIRunnerPolicyFitnessTests {
         #expect(violations.first?.contains(expected) == true, "\(violations)")
     }
 
-    @Test("P11: workflows with signing secrets keep the literal macos-26 runner and no manual trigger",
+    @Test("P11: workflows with signing secrets keep the literal xcode-27 runner, no manual trigger and the guard",
           arguments: ["release.yml", "plugins-release.yml"])
     func p11LiveReleaseWorkflows(name: String) throws {
         let yaml = try WorkflowTestPolicy.yaml(named: name)
@@ -176,8 +264,9 @@ struct CIRunnerPolicyFitnessTests {
         #expect(violations.isEmpty, "\(violations)")
     }
 
-    @Test("N11 [Security]: a variable runner or a manual trigger on a release workflow is reported", arguments: [
-        (CIRunnerFixtures.releaseWorkflow.replacingOccurrences(of: "runs-on: macos-26", with: "runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}"), "literal runs-on: macos-26"),
+    @Test("N11 [Security]: a variable runner, a manual trigger or a missing guard on a release workflow is reported", arguments: [
+        (CIRunnerFixtures.releaseWorkflow.replacingOccurrences(of: "runs-on: xcode-27", with: "runs-on: ${{ vars.MACOS_RUNNER || 'xcode-27' }}"), "literal runs-on: xcode-27"),
+        (CIRunnerFixtures.releaseWorkflow.replacingOccurrences(of: String(CIRunnerFixtures.guardStep.dropLast()), with: ""), "check-macos-runner.sh"),
         (CIRunnerFixtures.releaseWorkflow.replacingOccurrences(of: "on:\n", with: "on:\n  workflow_dispatch:\n"), "workflow_dispatch"),
     ])
     func n11UnsafeReleaseWorkflow(yaml: String, expected: String) {
@@ -188,6 +277,88 @@ struct CIRunnerPolicyFitnessTests {
         let violations = CIRunnerPolicy.releaseWorkflowViolations(yaml, name: "release.yml")
 
         // THEN only the unsafe variant is reported
+        #expect(safe.isEmpty, "\(safe)")
+        #expect(violations.count == 1, "\(violations)")
+        #expect(violations.first?.contains(expected) == true, "\(violations)")
+    }
+
+    @Test("P13: .xcode-version pins a major.minor Xcode version")
+    func p13PinFormat() {
+        let pin = RunnerGuardHarness.pinnedXcode
+
+        #expect(pin.range(of: #"^[0-9]+\.[0-9]+(\.[0-9]+)?$"#, options: .regularExpression) != nil, "pin: \(pin)")
+    }
+
+    @Test("P13: locally, the pinned Xcode passes the guard without touching GITHUB_ENV")
+    func p13LocalPinnedXcodePasses() throws {
+        // GIVEN a local run whose active Xcode is the pinned version
+        // WHEN the guard runs
+        let outcome = try RunnerGuardHarness.run()
+
+        // THEN it exits 0 and selects nothing
+        #expect(outcome.status == 0, "\(outcome.output)")
+        #expect(outcome.githubEnv.isEmpty)
+    }
+
+    @Test("P13: in CI, the guard selects Xcode_<pin>.app through DEVELOPER_DIR")
+    func p13CISelectsPinnedXcode() throws {
+        // GIVEN a CI runner that has Xcode_<pin>.app, whatever its default Xcode is
+        // WHEN the guard runs in CI mode (the override reports the version after selection)
+        let outcome = try RunnerGuardHarness.run(ciMode: true, installPinnedApp: true)
+
+        // THEN it exits 0 and exports DEVELOPER_DIR for the following steps
+        #expect(outcome.status == 0, "\(outcome.output)")
+        #expect(RunnerGuardHarness.developerDir(appsRootContaining: outcome), "\(outcome.githubEnv)")
+    }
+
+    @Test("N13: a different active Xcode fails the guard, locally and in CI without the pinned app", arguments: [false, true])
+    func n13DifferentXcodeFails(ciMode: Bool) throws {
+        // GIVEN an active Xcode 26.6 and no Xcode_<pin>.app
+        // WHEN the guard runs
+        let outcome = try RunnerGuardHarness.run(xcode: "26.6", ciMode: ciMode)
+
+        // THEN it exits 1, names .xcode-version and selects nothing
+        #expect(outcome.status == 1)
+        #expect(outcome.output.contains("::error::"))
+        #expect(outcome.output.contains(".xcode-version"))
+        #expect(!outcome.githubEnv.contains("DEVELOPER_DIR"))
+    }
+
+    @Test("P14: one macOS job covers root and plugin tests on pull requests")
+    func p14LiveSinglePullRequestJob() throws {
+        // GIVEN the live test workflows
+        let test = try WorkflowTestPolicy.yaml(named: "test.yml")
+        let plugins = try WorkflowTestPolicy.yaml(named: "plugins-test.yml")
+
+        // WHEN the policy reads them
+        let violations = CIRunnerPolicy.pullRequestJobViolations(testYAML: test, pluginsTestYAML: plugins)
+
+        // THEN nothing is reported
+        #expect(violations.isEmpty, "\(violations)")
+    }
+
+    @Test("P14: plugin package runs do not count as a second root lean pass")
+    func p14PackageRunsAreNotRootPasses() {
+        #expect(WorkflowTestPolicy.violations(in: CIRunnerFixtures.leanPassWithPackageRun, named: "test.yml").isEmpty)
+    }
+
+    @Test("N14: a missing plugin suite in test.yml or a pull_request trigger in plugins-test.yml is reported", arguments: [
+        (CIRunnerFixtures.pullRequestTestWorkflow.replacingOccurrences(of: "run: swift test --package-path Plugins/SDK", with: "run: echo skipped"),
+         CIRunnerFixtures.pluginsTestWorkflow, "Plugins/SDK"),
+        (CIRunnerFixtures.pullRequestTestWorkflow.replacingOccurrences(of: "run: swift test --package-path Plugins/Template", with: "run: echo skipped"),
+         CIRunnerFixtures.pluginsTestWorkflow, "Plugins/Template"),
+        (CIRunnerFixtures.pullRequestTestWorkflow,
+         CIRunnerFixtures.pluginsTestWorkflow.replacingOccurrences(of: "on:\n", with: "on:\n  pull_request:\n    paths:\n      - \"Plugins/**\"\n"), "plugins-test.yml"),
+    ])
+    func n14SecondJobOrMissingSuite(testYAML: String, pluginsYAML: String, expected: String) {
+        // GIVEN a compliant pair, and a variant with one rule broken
+        let safe = CIRunnerPolicy.pullRequestJobViolations(testYAML: CIRunnerFixtures.pullRequestTestWorkflow,
+                                                           pluginsTestYAML: CIRunnerFixtures.pluginsTestWorkflow)
+
+        // WHEN the policy reads the variant
+        let violations = CIRunnerPolicy.pullRequestJobViolations(testYAML: testYAML, pluginsTestYAML: pluginsYAML)
+
+        // THEN only the variant is reported, naming the broken rule
         #expect(safe.isEmpty, "\(safe)")
         #expect(violations.count == 1, "\(violations)")
         #expect(violations.first?.contains(expected) == true, "\(violations)")

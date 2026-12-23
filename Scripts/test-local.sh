@@ -10,6 +10,7 @@
 # GitHub runs only the lean root suite and the plugin unit tests.
 #
 # Steps, in order (the run stops at the first failure):
+#   toolchain          Scripts/ci/check-macos-runner.sh: macOS 26+ arm64 and the Xcode pinned in .xcode-version
 #   root               swift test --no-parallel, ungated (UI windows, timing budgets, heavy documents,
 #                      packaging and script tests)
 #   sdk                swift test for Plugins/SDK
@@ -58,6 +59,10 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+step_toolchain() {
+    "${repo_root}/Scripts/ci/check-macos-runner.sh"
+}
+
 step_root() {
     (cd "$repo_root" && env -u SWIFTEDIT_RELEASE_PIPELINE swift test --no-parallel)
 }
@@ -99,7 +104,7 @@ if [[ -n "${SWIFTEDIT_TEST_LOCAL_STEPS:-}" ]]; then
         commands+=("${line#*$'\t'}")
     done <<< "$SWIFTEDIT_TEST_LOCAL_STEPS"
 else
-    names=(root sdk template package-template catalog-roundtrip)
+    names=(toolchain root sdk template package-template catalog-roundtrip)
 fi
 
 mkdir -p "$results_dir" "$work_dir"

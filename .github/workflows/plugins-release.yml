@@ -20,11 +20,16 @@ jobs:
   release:
     # Literal runner on purpose: this job receives signing secrets, so no repository variable may choose
     # its machine (change 054). Test workflows use MACOS_RUNNER instead.
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+
+      # Fails fast unless the runner is macOS 26+ arm64, then selects the Xcode pinned in .xcode-version, so the
+      # release is built with the toolchain the tests ran on.
+      - name: Check runner
+        run: Scripts/ci/check-macos-runner.sh
 
       # Values from the tag are validated here and passed to later steps only through env, never
       # interpolated into a shell line.
