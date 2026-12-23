@@ -55,3 +55,5 @@ An asset pack (for example fonts) sets `"kind": "assets"`, has no `entry` and ke
 - The private key lives only in the GitHub secret `PLUGIN_CATALOG_SIGNING_KEY`; `catalog-public-key.txt` holds the public key.
 - Create a key pair with `swift run --package-path Plugins/SDK plugin-catalog keygen --public-key-out Plugins/catalog-public-key.txt`; the private key is printed once on standard output.
 - Rotation: generate a new pair, replace the secret and the public key, and ship an app release that contains the new public key before publishing new plugins.
+- The same key signs app releases: `release.yml` writes a detached `.zip.sig` with `plugin-catalog sign-file` and checks it with `verify-file` against `catalog-public-key.txt`. Without the secret, or when it does not match, the app release is published unsigned with a warning.
+- Verify any signed file: `swift run --package-path Plugins/SDK plugin-catalog verify-file --file <file> --signature <file>.sig --public-key Plugins/catalog-public-key.txt`.

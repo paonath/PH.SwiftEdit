@@ -7,7 +7,12 @@ import Foundation
 /// plugin-catalog sign   --catalog <index.json> --output <index.json.sig>   (key: PLUGIN_CATALOG_SIGNING_KEY)
 /// plugin-catalog verify --catalog <index.json> --signature <index.json.sig> --public-key <file>
 /// plugin-catalog keygen --public-key-out <file>                             (private key on stdout, once)
+/// plugin-catalog sign-file   --file <archive> --output <archive.sig>       (key: PLUGIN_CATALOG_SIGNING_KEY)
+/// plugin-catalog verify-file --file <archive> --signature <archive.sig> --public-key <file>
 /// ```
+///
+/// `sign-file` / `verify-file` produce the same detached Ed25519 signature for any regular file up to 512 MiB,
+/// such as the app release zip; the same key signs the plugin catalog.
 ///
 /// Exit codes: `0` success, `1` invalid input, key or signature, `2` usage error.
 /// The private key is read only from the environment, so it never appears in argv, a file or a log.
@@ -29,7 +34,7 @@ struct PluginCatalogCommand {
 
     static func run(_ arguments: [String], environment: [String: String], out: (String) -> Void, err: (String) -> Void) -> Int32 {
         guard let command = arguments.first else {
-            err("usage: plugin-catalog merge|sign|verify|keygen [options]")
+            err("usage: plugin-catalog merge|sign|verify|sign-file|verify-file|keygen [options]")
             return 2
         }
         do {
@@ -41,6 +46,11 @@ struct PluginCatalogCommand {
                 try sign(options, key: environment[signingKeyVariable])
             case "verify":
                 try verify(options)
+                out("signature valid")
+            case "sign-file":
+                try signFile(options, key: environment[signingKeyVariable])
+            case "verify-file":
+                try verifyFile(options)
                 out("signature valid")
             case "keygen":
                 let keys = CatalogSigner.keygen()
@@ -54,7 +64,7 @@ struct PluginCatalogCommand {
             err("plugin-catalog: \(error)")
             return 1
         } catch is UsageError {
-            err("usage: plugin-catalog merge|sign|verify|keygen [options]")
+            err("usage: plugin-catalog merge|sign|verify|sign-file|verify-file|keygen [options]")
             return 2
         } catch {
             // File errors: only the type name, because descriptions can hold paths.
@@ -91,6 +101,23 @@ struct PluginCatalogCommand {
         let signature = String(decoding: try read(URL(fileURLWithPath: signaturePath)), as: UTF8.self)
         let publicKey = String(decoding: try read(URL(fileURLWithPath: publicKeyPath)), as: UTF8.self)
         try CatalogSigner.verify(catalog: catalog, signature: signature, publicKey: publicKey)
+    }
+
+    private static func signFile(_ options: [String: String], key: String?) throws {
+        let filePath = try value("--file", in: options)
+        let outputPath = try value("--output", in: options)
+        let signature = try CatalogSigner.sign(catalog: try SigningInput.read(URL(fileURLWithPath: filePath)), privateKey: key)
+        try write(Data((signature + "\n").utf8), to: outputPath)
+    }
+
+    private static func verifyFile(_ options: [String: String]) throws {
+        let filePath = try value("--file", in: options)
+        let signaturePath = try value("--signature", in: options)
+        let publicKeyPath = try value("--public-key", in: options)
+        let file = try SigningInput.read(URL(fileURLWithPath: filePath))
+        let signature = String(decoding: try read(URL(fileURLWithPath: signaturePath)), as: UTF8.self)
+        let publicKey = String(decoding: try read(URL(fileURLWithPath: publicKeyPath)), as: UTF8.self)
+        try CatalogSigner.verify(catalog: file, signature: signature, publicKey: publicKey)
     }
 
     /// Reads a file after checking its size, so an oversized input is refused before it is loaded (`API-005`).

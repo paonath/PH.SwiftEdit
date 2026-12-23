@@ -77,7 +77,7 @@ Read the complete, chapter-by-chapter **[SwiftEdit User Guide](docs/guide/00-ind
 
 ## Installation
 
-Releases are published on [GitHub Releases](https://github.com/paonath/PH.SwiftEdit/releases) as `PH.SwiftEdit-<version>-macOS-arm64.zip` alongside a matching `.sha256` checksum. Each archive contains `SwiftEdit.app`.
+Releases are published on [GitHub Releases](https://github.com/paonath/PH.SwiftEdit/releases) as `PH.SwiftEdit-<version>-macOS-arm64.zip` alongside a matching `.sha256` checksum and, when the signing secret is configured, a detached Ed25519 signature (`.zip.sig`) made with the same key as the plugin catalog. Each archive contains `SwiftEdit.app`.
 
 ### Install or update with the script
 
@@ -97,6 +97,15 @@ The installer verifies the SHA-256 checksum before replacing `/Applications/Swif
 
    ```bash
    shasum -a 256 -c PH.SwiftEdit-<version>-macOS-arm64.zip.sha256
+   ```
+
+   Optionally, verify the Ed25519 signature from a checkout of this repository:
+
+   ```bash
+   swift run --package-path Plugins/SDK plugin-catalog verify-file \
+     --file PH.SwiftEdit-<version>-macOS-arm64.zip \
+     --signature PH.SwiftEdit-<version>-macOS-arm64.zip.sig \
+     --public-key Plugins/catalog-public-key.txt
    ```
 
 2. Unzip the archive and move `SwiftEdit.app` to `/Applications`.
