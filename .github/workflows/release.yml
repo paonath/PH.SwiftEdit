@@ -15,6 +15,8 @@ concurrency:
 
 jobs:
   release:
+    # Literal runner on purpose: this job receives signing secrets, so no repository variable may choose
+    # its machine (change 054). Test workflows use MACOS_RUNNER instead.
     runs-on: macos-26
     timeout-minutes: 20
     steps:

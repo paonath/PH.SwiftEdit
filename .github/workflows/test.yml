@@ -2,6 +2,8 @@ name: Test
 
 on:
   pull_request:
+  # Manual re-run from the Actions tab; no inputs, so no dispatcher value reaches a shell line.
+  workflow_dispatch:
   push:
     branches:
       - main
@@ -16,11 +18,17 @@ concurrency:
 
 jobs:
   test:
-    runs-on: macos-26
+    # Hosted macos-26 capacity can run out: set the MACOS_RUNNER repository variable to another macOS 26
+    # arm64 runner to move these read-only test jobs. Release workflows keep a literal runner on purpose.
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+
+      # Fails fast with a clear error when MACOS_RUNNER names a runner that is not macOS 26+ on arm64.
+      - name: Check runner
+        run: Scripts/ci/check-macos-runner.sh
 
       - name: Cache SwiftPM build and dependencies
         uses: actions/cache@v6

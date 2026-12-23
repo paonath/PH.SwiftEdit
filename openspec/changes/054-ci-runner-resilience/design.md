@@ -43,4 +43,8 @@ All four workflows hard-code `runs-on: macos-26`. Since 2026-12-22 hosted macOS 
 - Verdict: approved
 
 ## Implementation Notes
-- (filled by `/myspec-apply`)
+- Root suite: 635 → 642 tests (lean and full), zero compiler warnings; `CIRunnerPolicyFitnessTests` runs in CI (not gated), the guard tests spawn `/bin/sh` with the override variables.
+- Guard uses `${VAR-default}` (no colon) so an override set to an empty string is honoured and fails, as N12 requires; on the development Mac (macOS 27.3 arm64) the real tools pass.
+- Deviation 3.1: `CIRunnerPolicy.releaseWorkflowViolations` was written in the same RED step as the test-workflow policy, so the N11 fixtures never ran against a missing policy; the release workflows needed no change (only a comment, 3.4).
+- `WorkflowTestPolicy.steps(of:)` splits on six-space step indentation, so fixtures keep that indentation.
+- `shellcheck` is not installed locally; the script is POSIX `sh` with `set -eu` and was exercised by 7 parameterised cases.
