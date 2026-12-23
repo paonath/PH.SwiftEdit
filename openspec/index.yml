@@ -4,6 +4,12 @@
 always_read:
   - "openspec/Constitution.md"
 specs:
+  - id: "054-ci-runner-resilience"
+    status: "draft"
+    date: "2026-12-23"
+    capabilities: ["release-pipeline-and-test-gating"]
+    path: "openspec/changes/054-ci-runner-resilience"
+    summary: "Test workflows: MACOS_RUNNER variable, workflow_dispatch, macOS 26 arm64 guard; release workflows stay pinned"
   - id: "049-plugins-sdk-layout-and-distribution"
     status: "draft"
     date: "2026-12-22"
