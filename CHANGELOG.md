@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased] - 2026-12-22 UTC
+Branch: main | Commit: afee5bb | Spec: 048-fitness-test-support-and-size-report
+
+### Added
+- `Scripts/size-report.sh`: a local Release size report (link map, per-module `__TEXT`, resources, delta against the previous `build/<version>/SwiftEdit.app`) written to `.tmp/output/` (`afee5bb`).
+- `Scripts/size-baseline.json` and a local-only size budget test that fails when the executable grows more than 2% over the baseline (`afee5bb`).
+
+### Changed
+- Architecture and packaging fitness scanners moved out of the shipped libraries into the test-only `SwiftEditFitness` target; fitness tests now also check that shipped targets contain no fitness types. Constitution 1.10.0: `AR-001` lists `SwiftEditFitness` as test-only (`afee5bb`).
+- The executable is 174,864 bytes smaller (8,456,688 → 8,281,824, −2.1%; `__TEXT` −147,456 bytes). The 0.1.11 reference build predates some later commits on `main`, so part of the delta may come from them (`afee5bb`).
+
 ## [Unreleased] - 2026-12-14 UTC
 Branch: feature/plugin-runtime | Commit: 27cfa5d | Spec: 047-plugin-runtime-protocol-and-isolation
 
@@ -21,7 +32,7 @@ Branch: feature/plugin-runtime | Commit: 27cfa5d | Spec: 047-plugin-runtime-prot
 - Plugin traffic is bounded: 4 MiB and 64 nesting levels per message, limited pipe queues, at most eight concurrent host requests and a rate-limited plugin log (`20cf3ee`, `028883d`, `75b3946`).
 
 ## [Unreleased] - 2026-12-14 UTC
-Branch: feature/app-logging | Spec: 045-durable-release-pipeline-timing-fitness-and-parity
+Branch: feature/app-logging | Commit: ec784d5 | Spec: 045-durable-release-pipeline-timing-fitness-and-parity
 
 ### Changed
 - GitHub test and release workflows run one serial lean pass (`SWIFTEDIT_RELEASE_PIPELINE=1`) with a 10-minute step limit; UI windows, timing budgets and heavy documents now run only in a local `swift test --no-parallel`. `test.yml` builds the app bundle only on push to `main`.
@@ -30,7 +41,7 @@ Branch: feature/app-logging | Spec: 045-durable-release-pipeline-timing-fitness-
 - A test-tree fitness check that rejects ungated timing or heavy tests and gated `[Security]` tests, and a local-only suite that opens real 3 MiB, 12 MiB, 100,000-line and over-limit files.
 
 ## [Unreleased] - 2026-12-14 UTC
-Branch: feature/app-logging | Spec: 046-application-diagnostics-logging
+Branch: feature/app-logging | Commit: 16316fb | Spec: 046-application-diagnostics-logging
 
 ### Added
 - Local, rotating diagnostic log files in `~/Library/Logs/PH.SwiftEdit` (`swift-log` 1.18.0 with `CocoaLumberjack` 3.10.0): launch, open, save, session recovery, log tail, and update check events, without file names, paths, or contents.

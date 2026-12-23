@@ -1,4 +1,5 @@
 import Foundation
+import SwiftEditFitness
 import Testing
 @testable import SwiftEditCore
 @testable import SwiftEditUI
@@ -102,11 +103,10 @@ struct ArchitectureFitnessTests {
         #expect(summary.violations.count == 3)
     }
 
-    @Test("P1: PackageManifestDumpValidator accepts the AR-001 plugin targets")
+    @Test("P1: PackageManifestDumpValidator accepts the AR-001 root plugin targets (protocol and Core live in Plugins/SDK)")
     func p1DumpPackageValidatorAcceptsPluginTargets() throws {
         let targets = [
-            "SwiftEditCore", "SwiftEditUI", "SwiftEditTests", "SwiftEditPluginProtocol",
-            "SwiftEditPluginCore", "SwiftEditPluginHost", "SwiftEditPluginFixture",
+            "SwiftEditCore", "SwiftEditUI", "SwiftEditTests", "SwiftEditPluginHost", "SwiftEditPluginFixture",
         ]
 
         let summary = try PackageManifestDumpValidator.validateDumpPackageJSON(Self.dumpJSON(targets: targets))
@@ -122,6 +122,110 @@ struct ArchitectureFitnessTests {
 
         #expect(summary.violations.count == 1)
         #expect(summary.violations.first?.reason.contains("SwiftEditRogueDaemon") == true)
+    }
+
+    @Test("N1 (049): protocol or Core declared again in the root manifest is rejected")
+    func n1RootRedeclaringSDKTargetIsRejected() throws {
+        // GIVEN a root dump declaring SwiftEditPluginProtocol next to the host
+        let data = Self.dumpJSON(targets: ["SwiftEditCore", "SwiftEditPluginHost", "SwiftEditPluginProtocol"])
+
+        // WHEN validating it
+        let summary = try PackageManifestDumpValidator.validateDumpPackageJSON(data)
+
+        // THEN the SDK-owned target is outside the root allowlist
+        #expect(summary.violations.count == 1)
+        #expect(summary.violations.first?.reason.contains("SwiftEditPluginProtocol") == true)
+    }
+
+    @Test("N8 (049): a shipped target depending on the SwiftEditPluginTesting product is rejected")
+    func n8ShippedTargetDependingOnPluginTestingIsRejected() throws {
+        // GIVEN SwiftEditUI and SwiftEditPluginHost depending on the SDK test-support product, and the test target too
+        let data = Data("""
+        {
+          "platforms": [{ "platformName": "macos", "version": "26.0" }, { "platformName": "ios", "version": "26.0" }],
+          "dependencies": [],
+          "targets": [
+            { "name": "SwiftEditUI", "type": "regular", "dependencies": [{ "product": ["SwiftEditPluginTesting", "SDK", null, null] }] },
+            { "name": "SwiftEditPluginHost", "type": "executable", "dependencies": [{ "product": ["SwiftEditPluginTesting", "SDK", null, null] }] },
+            { "name": "SwiftEditTests", "type": "test", "dependencies": [{ "product": ["SwiftEditPluginTesting", "SDK", null, null] }] }
+          ]
+        }
+        """.utf8)
+
+        // WHEN validating the dump-package JSON
+        let summary = try PackageManifestDumpValidator.validateDumpPackageJSON(data)
+
+        // THEN only the two shipped targets are flagged
+        #expect(summary.violations.count == 2)
+        #expect(summary.violations.allSatisfy { $0.reason.contains("SwiftEditPluginTesting") })
+        #expect(summary.violations.contains { $0.reason.contains("SwiftEditUI") })
+        #expect(summary.violations.contains { $0.reason.contains("SwiftEditPluginHost") })
+    }
+
+    @Test("P1 (048): shipped targets declare no fitness type and SwiftEditFitness is a declared target")
+    func p1ShippedTargetsCarryNoFitnessCode() throws {
+        // GIVEN the repository root
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+
+        // WHEN scanning every shipped source and the package manifest
+        let violations = try ShippedTargetFitnessScanner.scanDirectory(at: repoRoot.appendingPathComponent("Sources"))
+        let summary = try PackageManifestDumpValidator.validateDumpPackageJSON(
+            SwiftPackageDumpRunner.dumpPackageJSON(at: repoRoot)
+        )
+
+        // THEN no fitness type ships and the test-only target exists without manifest violations
+        #expect(violations.isEmpty, "\(violations)")
+        #expect(summary.targetNames.contains("SwiftEditFitness"))
+        #expect(summary.violations.isEmpty, "\(summary.violations)")
+    }
+
+    @Test("N1 (048): a fitness type reintroduced in a shipped target is reported")
+    func n1FitnessTypeInShippedTargetIsReported() {
+        // GIVEN a SwiftEditCore source declaring a fitness scanner
+        let snippet = """
+        import Foundation
+
+        public enum CodeModularityFitnessScanner {}
+        """
+
+        // WHEN scanning the source text
+        let violations = ShippedTargetFitnessScanner.scanSource(
+            content: snippet,
+            filePath: "Sources/SwiftEditCore/Rogue.swift"
+        )
+
+        // THEN one violation names the file and the type
+        #expect(violations.count == 1)
+        #expect(violations.first?.filePath == "Sources/SwiftEditCore/Rogue.swift")
+        #expect(violations.first?.reason.contains("CodeModularityFitnessScanner") == true)
+    }
+
+    @Test("N1 (048): a shipped target depending on SwiftEditFitness is rejected")
+    func n1ShippedTargetDependingOnFitnessIsRejected() throws {
+        // GIVEN a dump-package JSON where SwiftEditUI depends on the test-only SwiftEditFitness target
+        let data = Data("""
+        {
+          "platforms": [{ "platformName": "macos", "version": "26.0" }, { "platformName": "ios", "version": "26.0" }],
+          "dependencies": [],
+          "targets": [
+            { "name": "SwiftEditCore", "type": "regular", "dependencies": [] },
+            { "name": "SwiftEditFitness", "type": "regular", "dependencies": [{ "byName": ["SwiftEditCore", null] }] },
+            { "name": "SwiftEditUI", "type": "regular", "dependencies": [{ "byName": ["SwiftEditFitness", null] }] },
+            { "name": "SwiftEditTests", "type": "test", "dependencies": [{ "byName": ["SwiftEditFitness", null] }] }
+          ]
+        }
+        """.utf8)
+
+        // WHEN validating the dump-package JSON
+        let summary = try PackageManifestDumpValidator.validateDumpPackageJSON(data)
+
+        // THEN exactly the SwiftEditUI -> SwiftEditFitness edge is flagged
+        #expect(summary.violations.count == 1)
+        #expect(summary.violations.first?.reason.contains("SwiftEditFitness") == true)
+        #expect(summary.violations.first?.reason.contains("SwiftEditUI") == true)
     }
 
     private static func dumpJSON(targets: [String]) -> Data {

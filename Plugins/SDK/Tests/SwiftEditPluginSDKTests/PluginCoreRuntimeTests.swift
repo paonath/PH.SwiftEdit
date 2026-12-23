@@ -1,7 +1,6 @@
 import Foundation
 import Testing
 import SwiftEditPluginCore
-import SwiftEditPluginFixture
 import SwiftEditPluginProtocol
 
 /// In-memory transport: a scripted host on one side, the recorded plugin output on the other.
@@ -39,7 +38,7 @@ struct PluginCoreRuntimeTests {
          "protocolVersion":{"min":1,"max":1},"entry":"fixture.dylib","capabilities":[]}
         """.utf8))
         let transport = ScriptedPluginTransport(messages)
-        PluginRuntime(plugin: FixturePlugin(), manifest: manifest, transport: transport).run()
+        PluginRuntime(plugin: SDKTestPlugin(), manifest: manifest, transport: transport).run()
         return transport.sent
     }
 

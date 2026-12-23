@@ -4,24 +4,42 @@
 always_read:
   - "openspec/Constitution.md"
 specs:
+  - id: "054-ci-runner-resilience"
+    status: "draft"
+    date: "2026-12-23"
+    capabilities: ["release-pipeline-and-test-gating"]
+    path: "openspec/changes/054-ci-runner-resilience"
+    summary: "Test workflows: MACOS_RUNNER variable, workflow_dispatch, macOS 26 arm64 guard; release workflows stay pinned"
+  - id: "049-plugins-sdk-layout-and-distribution"
+    status: "draft"
+    date: "2026-12-22"
+    capabilities: ["plugin-sdk-and-distribution", "plugin-runtime-and-isolation"]
+    path: "openspec/changes/049-plugins-sdk-layout-and-distribution"
+    summary: "Zero-dep Plugins/SDK package, testing harness, template, plugin packaging and Ed25519-signed catalog"
+  - id: "045-durable-release-pipeline-timing-fitness-and-parity"
+    status: "implemented"
+    date: "2026-12-22"
+    capabilities: ["release-pipeline-and-test-gating"]
+    path: "openspec/changes/archive/2026-12-22-045-durable-release-pipeline-timing-fitness-and-parity"
+    summary: "Lean serial CI tests in test.yml and release.yml; heavy-file and timing coverage local-only"
+  - id: "046-application-diagnostics-logging"
+    status: "implemented"
+    date: "2026-12-22"
+    capabilities: ["application-diagnostics-logging"]
+    path: "openspec/changes/archive/2026-12-22-046-application-diagnostics-logging"
+    summary: "Application diagnostics logging"
+  - id: "048-fitness-test-support-and-size-report"
+    status: "implemented"
+    date: "2026-12-22"
+    capabilities: ["app-size-budget-and-fitness-isolation"]
+    path: "openspec/changes/archive/2026-12-22-048-fitness-test-support-and-size-report"
+    summary: "Fitness test-support target and size report"
   - id: "047-plugin-runtime-protocol-and-isolation"
     status: "implemented"
     date: "2026-12-14"
     capabilities: ["plugin-runtime-and-isolation"]
     path: "openspec/changes/archive/2026-12-14-047-plugin-runtime-protocol-and-isolation"
     summary: "macOS plugin runtime: sandboxed helper per plugin, framed JSON protocol v1, supervisor, storage broker, logs"
-  - id: "046-application-diagnostics-logging"
-    status: "draft"
-    date: "2026-12-14"
-    capabilities: ["application-diagnostics-logging"]
-    path: "openspec/changes/046-application-diagnostics-logging"
-    summary: "File-only diagnostics via swift-log and CocoaLumberjack, closed Core port, main events, Show Log Files"
-  - id: "045-durable-release-pipeline-timing-fitness-and-parity"
-    status: "draft"
-    date: "2026-12-11"
-    capabilities: ["release-pipeline-and-test-gating"]
-    path: "openspec/changes/045-durable-release-pipeline-timing-fitness-and-parity"
-    summary: "Lean serial CI tests in test.yml and release.yml; heavy-file and timing coverage local-only"
   - id: "044-snippet-manager-redesign-new-snippet-and-guided-variables"
     status: "implemented"
     date: "2026-12-11"

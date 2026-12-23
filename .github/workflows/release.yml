@@ -1,9 +1,10 @@
 name: Release
 
+# App releases only: plugin tags (plugin/<id>/v<semver>) are handled by plugins-release.yml.
 on:
   push:
     tags:
-      - "*"
+      - "v*"
 
 permissions:
   contents: write
@@ -14,11 +15,18 @@ concurrency:
 
 jobs:
   release:
-    runs-on: macos-26
+    # Literal runner on purpose: this job receives signing secrets, so no repository variable may choose
+    # its machine (change 054). Test workflows use MACOS_RUNNER instead.
+    runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+
+      # Fails fast unless the runner is macOS 26+ arm64, then selects the Xcode pinned in .xcode-version, so the
+      # release is built with the toolchain the tests ran on.
+      - name: Check runner
+        run: Scripts/ci/check-macos-runner.sh
 
       - name: Cache SwiftPM build and dependencies
         uses: actions/cache@v6

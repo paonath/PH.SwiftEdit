@@ -1,4 +1,5 @@
 import Foundation
+import SwiftEditFitness
 import Testing
 @testable import SwiftEditCore
 @testable import SwiftEditUI

@@ -210,6 +210,7 @@
 			mainGroup = 400000010000000100000001;
 			packageReferences = (
 				900000010000000100000001 /* XCLocalSwiftPackageReference ".." */,
+				900000020000000200000002 /* XCLocalSwiftPackageReference "../Plugins/SDK" */,
 			);
 			productRefGroup = 400000020000000200000002 /* Products */;
 			projectDirPath = "";
@@ -519,6 +520,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ..;
 		};
+		900000020000000200000002 /* XCLocalSwiftPackageReference "../Plugins/SDK" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../Plugins/SDK;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -534,17 +539,17 @@
 		};
 		500000030000000300000003 /* SwiftEditPluginProtocol */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 900000010000000100000001 /* XCLocalSwiftPackageReference ".." */;
+			package = 900000020000000200000002 /* XCLocalSwiftPackageReference "../Plugins/SDK" */;
 			productName = SwiftEditPluginProtocol;
 		};
 		500000040000000400000004 /* PH.SwiftEdit.Plugin.Core */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 900000010000000100000001 /* XCLocalSwiftPackageReference ".." */;
+			package = 900000020000000200000002 /* XCLocalSwiftPackageReference "../Plugins/SDK" */;
 			productName = PH.SwiftEdit.Plugin.Core;
 		};
 		500000050000000500000005 /* SwiftEditPluginProtocol */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 900000010000000100000001 /* XCLocalSwiftPackageReference ".." */;
+			package = 900000020000000200000002 /* XCLocalSwiftPackageReference "../Plugins/SDK" */;
 			productName = SwiftEditPluginProtocol;
 		};
 /* End XCSwiftPackageProductDependency section */

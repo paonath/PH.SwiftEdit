@@ -1,4 +1,5 @@
 import Foundation
+import SwiftEditCore
 
 /// Immutable diagnostic representing a constitutional import or dependency boundary violation (`AR-002`, `AR-005`).
 public struct ArchitectureFitnessViolation: Sendable, Equatable {
@@ -300,11 +301,16 @@ public enum PackageManifestDumpValidator {
         "SwiftEditCore",
         "SwiftEditUI",
         "SwiftEditTests",
-        "SwiftEditPluginProtocol",
-        "SwiftEditPluginCore",
         "SwiftEditPluginHost",
         "SwiftEditPluginFixture",
+        "SwiftEditFitness",
     ]
+
+    /// Test-support targets that only `test` targets may depend on (`AR-001`).
+    private static let testOnlyTargets: Set<String> = ["SwiftEditFitness"]
+
+    /// Test-support products of `Plugins/SDK` that only `test` targets may depend on (`AR-001`).
+    private static let testOnlyProducts: Set<String> = ["SwiftEditPluginTesting"]
 
     private struct DumpPackagePayload: Decodable, Sendable {
         let platforms: [DumpPlatform]?
@@ -327,6 +333,7 @@ public enum PackageManifestDumpValidator {
 
     private struct DumpTarget: Decodable, Sendable {
         let name: String
+        let type: String?
         let dependencies: [DumpTargetDependency]?
     }
 
@@ -401,6 +408,7 @@ public enum PackageManifestDumpValidator {
             if target.name == "SwiftEditCore" {
                 manifestAuditCoreDependencies(target.dependencies ?? [], into: &violations)
             }
+            manifestAuditTestOnlyDependencies(of: target, into: &violations)
         }
 
         return PackageManifestSummary(
@@ -426,6 +434,27 @@ public enum PackageManifestDumpValidator {
                 violations.append(ArchitectureFitnessViolation(
                     filePath: "Package.swift",
                     reason: "SwiftEditCore depends on non-allowlisted product package '\(pkgName)' (AR-005)"
+                ))
+            }
+        }
+    }
+
+    private static func manifestAuditTestOnlyDependencies(
+        of target: DumpTarget,
+        into violations: inout [ArchitectureFitnessViolation]
+    ) {
+        guard target.type != "test" else { return }
+        for depEntry in target.dependencies ?? [] {
+            if let depTarget = depEntry.byName?.first ?? nil, testOnlyTargets.contains(depTarget) {
+                violations.append(ArchitectureFitnessViolation(
+                    filePath: "Package.swift",
+                    reason: "Shipped target '\(target.name)' must not depend on test-only target '\(depTarget)' (AR-001)"
+                ))
+            }
+            if let product = depEntry.product?.first ?? nil, testOnlyProducts.contains(product) {
+                violations.append(ArchitectureFitnessViolation(
+                    filePath: "Package.swift",
+                    reason: "Shipped target '\(target.name)' must not depend on test-only product '\(product)' (AR-001)"
                 ))
             }
         }

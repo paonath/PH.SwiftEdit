@@ -44,6 +44,8 @@
 
 ## 7. Unit: ManualOperations
 
-- [ ] 7.1 [MANUAL] TASK-046-MANUAL: execute `manual-steps.md`, confirm a CI `test.yml` run on `macos-26` and confirm completion via qa
+- [x] 7.1 [MANUAL] TASK-046-MANUAL: execute `manual-steps.md`, confirm a CI `test.yml` run on `macos-26` and confirm completion via qa
 
   - 2026-12-14, manual steps done (user), Release build 0.1.11: log lines for launch, open (markdown, dotfile, log), save, recovery restore and update check; no names, paths or content; folder `drwx------`. Log tail events are `debug` level, so Release does not write them. Still open: CI `test.yml` run on `macos-26`.
+  - 2026-12-22, CI evidence (agent, GitHub Actions API): `test.yml` run #20 (pull_request, `feature/app-logging` @ `637ab1b`, run 49238977352) and run #21 (push `main` @ `86be13e`, merge of PR #1 containing `16316fb feat(logging)`, run 49240565219) both concluded `success`; job `test` ran on label `macos-26`; on push to `main` the app bundle build step also passed.
+  - 2026-12-22, completion confirmed by the owner via qa.

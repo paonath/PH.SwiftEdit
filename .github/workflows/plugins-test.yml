@@ -1,0 +1,57 @@
+name: Plugins Test
+
+# Plugin packages build without the app dependencies, so they get their own fast workflow that runs
+# only when something under Plugins/ changes. test.yml still runs on every change, because the app
+# package depends on Plugins/SDK.
+# Pull requests run the SDK and Template tests inside test.yml (one macOS job per pull request); this workflow
+# covers pushes to main/develop that touch Plugins/** and manual runs.
+on:
+  # Manual re-run from the Actions tab; no inputs, so no dispatcher value reaches a shell line.
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - develop
+    paths:
+      - "Plugins/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugins-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # xcode-27 ships Xcode_<.xcode-version>.app, so CI builds with the same Xcode as local runs. If that hosted
+    # pool has no capacity, set the MACOS_RUNNER repository variable to another macOS 26+ arm64 runner that has
+    # the pinned Xcode. Release workflows keep a literal runner on purpose.
+    runs-on: ${{ vars.MACOS_RUNNER || 'xcode-27' }}
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      # Fails fast unless the runner is macOS 26+ arm64, then selects the Xcode pinned in .xcode-version.
+      - name: Check runner
+        run: Scripts/ci/check-macos-runner.sh
+
+      - name: Cache plugin package builds
+        uses: actions/cache@v6
+        with:
+          path: |
+            Plugins/SDK/.build
+            Plugins/Template/.build
+          key: ${{ runner.os }}-plugins-${{ hashFiles('Plugins/**/Package.swift') }}-${{ hashFiles('Plugins/**/*.swift') }}
+          restore-keys: |
+            ${{ runner.os }}-plugins-${{ hashFiles('Plugins/**/Package.swift') }}-
+            ${{ runner.os }}-plugins-
+
+      - name: Test SDK
+        timeout-minutes: 10
+        run: swift test --package-path Plugins/SDK
+
+      - name: Test Template
+        timeout-minutes: 10
+        run: swift test --package-path Plugins/Template

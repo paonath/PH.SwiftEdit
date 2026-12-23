@@ -2,6 +2,8 @@ name: Test
 
 on:
   pull_request:
+  # Manual re-run from the Actions tab; no inputs, so no dispatcher value reaches a shell line.
+  workflow_dispatch:
   push:
     branches:
       - main
@@ -16,17 +18,24 @@ concurrency:
 
 jobs:
   test:
-    runs-on: macos-26
+    # xcode-27 ships Xcode_<.xcode-version>.app, so CI builds with the same Xcode as local runs. If that hosted
+    # pool has no capacity, set the MACOS_RUNNER repository variable to another macOS 26+ arm64 runner that has
+    # the pinned Xcode. Release workflows keep a literal runner on purpose.
+    runs-on: ${{ vars.MACOS_RUNNER || 'xcode-27' }}
     timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
 
+      # Fails fast unless the runner is macOS 26+ arm64, then selects the Xcode pinned in .xcode-version.
+      - name: Check runner
+        run: Scripts/ci/check-macos-runner.sh
+
       - name: Cache SwiftPM build and dependencies
         uses: actions/cache@v6
         with:
           path: .build
-          key: ${{ runner.os }}-spm-${{ hashFiles('Package.resolved', 'Package.swift') }}-${{ hashFiles('Sources/**', 'Tests/**') }}
+          key: ${{ runner.os }}-spm-${{ hashFiles('Package.resolved', 'Package.swift') }}-${{ hashFiles('Sources/**', 'Tests/**', 'Plugins/SDK/**') }}
           restore-keys: |
             ${{ runner.os }}-spm-${{ hashFiles('Package.resolved', 'Package.swift') }}-
             ${{ runner.os }}-spm-
@@ -37,6 +46,16 @@ jobs:
         env:
           SWIFTEDIT_RELEASE_PIPELINE: "1"
         run: swift test --no-parallel
+
+      # Plugin packages run in this same job: one macOS runner per pull request instead of two, because hosted
+      # macOS capacity is the bottleneck (a second queued job was never assigned). Both take seconds.
+      - name: Test plugin SDK
+        timeout-minutes: 10
+        run: swift test --package-path Plugins/SDK
+
+      - name: Test plugin Template
+        timeout-minutes: 10
+        run: swift test --package-path Plugins/Template
 
       # Packaging is verified once the change reaches main; pull requests stay fast.
       - name: Build macOS app bundle
