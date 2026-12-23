@@ -105,3 +105,33 @@ WHEN `test.yml` runs, the Workflow SHALL build the Release app bundle only for a
 - **GIVEN** a pull request or a push to `develop`, and all files under `Sources/`
 - **WHEN** `test.yml` is evaluated and the sources are scanned
 - **THEN** the build step is conditional on a push to `main` and no source file references `SWIFTEDIT_RELEASE_PIPELINE`
+
+### Requirement: REQ-005 Ed25519 Detached Signature of App Releases [SEC-005]
+WHEN `release.yml` packages the app zip, the Workflow SHALL publish a `.zip.sig` that `plugin-catalog verify-file` accepts against `Plugins/catalog-public-key.txt`, signed with the step-scoped `PLUGIN_CATALOG_SIGNING_KEY`.
+
+### Requirement: REQ-006 Unsigned Fallback Without a Matching Key [SEC-005]
+IF `PLUGIN_CATALOG_SIGNING_KEY` is missing or does not match `Plugins/catalog-public-key.txt`, THEN the Workflow SHALL publish the release without `.zip.sig` and emit a warning.
+
+### Requirement: REQ-007 Safe Signing Input [SEC-003][API-005]
+WHEN `plugin-catalog sign-file` reads its input, the Tool SHALL accept only a regular file up to 512 MiB, without following a symbolic link or printing key material.
+
+#### Scenario: P8 App archive signed and verified with the plugin catalog key
+- **Path**: P8
+- **Trait**: positive
+- **GIVEN** a release archive larger than 1 MiB and a configured `PLUGIN_CATALOG_SIGNING_KEY` matching `Plugins/catalog-public-key.txt`
+- **WHEN** `release.yml` runs the signing step
+- **THEN** `plugin-catalog verify-file` accepts `.zip.sig` and the release publishes `.zip`, `.zip.sha256` and `.zip.sig`
+
+#### Scenario: N8 Tampered, unsafe or unsigned inputs never yield a valid published signature
+- **Path**: N8
+- **Trait**: security
+- **GIVEN** a zip with one changed byte, a foreign public key, a symbolic link or directory as input, a file above 512 MiB, or a missing or mismatching secret
+- **WHEN** `sign-file`, `verify-file` or the signing step runs
+- **THEN** the tool exits non-zero without printing key material, and the release carries no `.zip.sig`
+
+#### Scenario: N9 Unsafe signing workflow is reported
+- **Path**: N9
+- **Trait**: security
+- **GIVEN** a `release.yml` that puts `secrets.PLUGIN_CATALOG_SIGNING_KEY` in a `run` line, omits `verify-file`, or adds a `pull_request` trigger
+- **WHEN** the workflow fitness policy reads it
+- **THEN** each variant is reported as a violation

@@ -104,29 +104,53 @@ jobs:
           (cd dist && shasum -a 256 "${ARCHIVE_NAME}.zip" > "${ARCHIVE_NAME}.zip.sha256")
           echo "ARCHIVE_NAME=${ARCHIVE_NAME}" >> "$GITHUB_ENV"
 
+      - name: Build signing tool
+        run: swift build -c release --package-path Plugins/SDK --product plugin-catalog
+
+      # Detached Ed25519 signature of the exact zip bytes, with the same key that signs the plugin catalog.
+      # The key reaches only this step, as an environment value read by plugin-catalog (never argv or logs).
+      # Without the secret, or when the signature does not match Plugins/catalog-public-key.txt, the release
+      # continues unsigned with a warning, and no .sig is ever published that fails verification.
+      - name: Sign release archive
+        env:
+          PLUGIN_CATALOG_SIGNING_KEY: ${{ secrets.PLUGIN_CATALOG_SIGNING_KEY }}
+        run: |
+          ZIP="dist/${ARCHIVE_NAME}.zip"
+          if [ -z "$PLUGIN_CATALOG_SIGNING_KEY" ]; then
+            echo "::warning::PLUGIN_CATALOG_SIGNING_KEY is not configured; publishing without an Ed25519 signature."
+            exit 0
+          fi
+          if ! Plugins/SDK/.build/release/plugin-catalog sign-file --file "$ZIP" --output "$ZIP.sig"; then
+            rm -f "$ZIP.sig"
+            echo "::warning::Ed25519 signing failed; publishing without a signature."
+            exit 0
+          fi
+          if ! Plugins/SDK/.build/release/plugin-catalog verify-file --file "$ZIP" --signature "$ZIP.sig" --public-key Plugins/catalog-public-key.txt; then
+            rm -f "$ZIP.sig"
+            echo "::warning::The signing secret does not match Plugins/catalog-public-key.txt; publishing without a signature."
+          fi
+
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.ARCHIVE_NAME }}
-          path: |
-            dist/${{ env.ARCHIVE_NAME }}.zip
-            dist/${{ env.ARCHIVE_NAME }}.zip.sha256
+          # Matches .zip, .zip.sha256 and, when signed, .zip.sig.
+          path: dist/${{ env.ARCHIVE_NAME }}.zip*
           retention-days: 30
 
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # The .zip.sig asset exists only when the archive was signed and verified.
+          set -- "dist/${ARCHIVE_NAME}.zip" "dist/${ARCHIVE_NAME}.zip.sha256"
+          if [ -f "dist/${ARCHIVE_NAME}.zip.sig" ]; then
+            set -- "$@" "dist/${ARCHIVE_NAME}.zip.sig"
+          fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" \
-              "dist/${ARCHIVE_NAME}.zip" \
-              "dist/${ARCHIVE_NAME}.zip.sha256" \
-              --clobber
+            gh release upload "$GITHUB_REF_NAME" "$@" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" \
-              "dist/${ARCHIVE_NAME}.zip" \
-              "dist/${ARCHIVE_NAME}.zip.sha256" \
-              --generate-notes
+            gh release create "$GITHUB_REF_NAME" "$@" --generate-notes
           fi
 
       - name: Clean temporary build artifacts

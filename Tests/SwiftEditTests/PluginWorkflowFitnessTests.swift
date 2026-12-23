@@ -31,6 +31,22 @@ enum PluginWorkflowPolicy {
         return Array(patterns) == ["- \"v*\""] ? [] : ["release.yml: must trigger only on v* tags"]
     }
 
+    /// Detached Ed25519 signature of the app archive: signed with sign-file, checked with verify-file against the
+    /// committed public key before upload, key only as a step environment value, no pull_request trigger (`SEC-005`).
+    static func appReleaseSigningViolations(_ yaml: String) -> [String] {
+        let lines = trimmedLines(yaml)
+        let checks: [(Bool, String)] = [
+            (lines.contains { $0.contains("plugin-catalog sign-file") }, "must sign the archive with plugin-catalog sign-file"),
+            (lines.contains { $0.contains("plugin-catalog verify-file") && $0.contains("Plugins/catalog-public-key.txt") },
+             "must verify the archive signature against Plugins/catalog-public-key.txt"),
+            (lines.filter { $0.contains(signingSecret) }.allSatisfy { $0.hasPrefix("PLUGIN_CATALOG_SIGNING_KEY: ${{") },
+             "must pass the signing key only as a step env value"),
+            (!lines.contains { $0.hasPrefix("pull_request") }, "must not run on pull requests, which could reach the signing secret"),
+            (lines.contains { $0.contains(".zip.sig") }, "must publish the .zip.sig asset"),
+        ]
+        return checks.filter { !$0.0 }.map { "release.yml: \($0.1)" }
+    }
+
     static func pluginsTestViolations(_ yaml: String) -> [String] {
         let lines = trimmedLines(yaml)
         let checks: [(Bool, String)] = [
@@ -57,6 +73,7 @@ struct PluginWorkflowFitnessTests {
         let violations = PluginWorkflowPolicy.pluginsReleaseViolations(pluginsRelease)
             + PluginWorkflowPolicy.pluginsTestViolations(pluginsTest)
             + PluginWorkflowPolicy.appReleaseViolations(release)
+            + PluginWorkflowPolicy.appReleaseSigningViolations(release)
 
         // THEN nothing is reported and the root cache key follows SDK sources
         #expect(violations.isEmpty, "\(violations)")
@@ -104,5 +121,41 @@ struct PluginWorkflowFitnessTests {
         #expect(PluginWorkflowPolicy.appReleaseViolations(all) == ["release.yml: must trigger only on v* tags"])
         #expect(PluginWorkflowPolicy.appReleaseViolations(both).count == 1)
         #expect(PluginWorkflowPolicy.appReleaseViolations(good).isEmpty)
+    }
+
+    @Test("N9 [Security]: an app release that leaks the key, skips verification or runs on pull requests is reported")
+    func n9UnsafeAppReleaseSigning() {
+        // GIVEN a safe signing excerpt of release.yml and three unsafe variants
+        let base = """
+        on:
+          push:
+            tags:
+              - "v*"
+        steps:
+              - env:
+                  PLUGIN_CATALOG_SIGNING_KEY: ${{ secrets.PLUGIN_CATALOG_SIGNING_KEY }}
+                run: |
+                  .build/release/plugin-catalog sign-file --file "$ZIP" --output "$ZIP.sig"
+                  .build/release/plugin-catalog verify-file --file "$ZIP" --signature "$ZIP.sig" --public-key Plugins/catalog-public-key.txt
+              - run: gh release upload "$TAG" "dist/${ARCHIVE_NAME}.zip.sig"
+        """
+        let keyInRun = base + "\n      - run: echo ${{ secrets.PLUGIN_CATALOG_SIGNING_KEY }}"
+        let noVerify = base.replacingOccurrences(
+            of: "\n          .build/release/plugin-catalog verify-file --file \"$ZIP\" --signature \"$ZIP.sig\" --public-key Plugins/catalog-public-key.txt",
+            with: ""
+        )
+        let onPR = base.replacingOccurrences(of: "on:\n", with: "on:\n  pull_request:\n")
+
+        // WHEN the policy reads them
+        let safe = PluginWorkflowPolicy.appReleaseSigningViolations(base)
+        let first = PluginWorkflowPolicy.appReleaseSigningViolations(keyInRun)
+        let second = PluginWorkflowPolicy.appReleaseSigningViolations(noVerify)
+        let third = PluginWorkflowPolicy.appReleaseSigningViolations(onPR)
+
+        // THEN only the unsafe variants are reported
+        #expect(safe.isEmpty, "\(safe)")
+        #expect(first == ["release.yml: must pass the signing key only as a step env value"])
+        #expect(second.count == 1 && second[0].contains("verify the archive signature"))
+        #expect(third.count == 1 && third[0].contains("pull requests"))
     }
 }

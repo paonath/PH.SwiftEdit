@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased] - 2026-12-23 UTC
+Branch: feature/app-release-ed25519-signature | Commit: be43092 | Spec: 051-app-release-ed25519-signature
+
+### Added
+- App releases now ship a detached Ed25519 signature (`PH.SwiftEdit-<version>-macOS-arm64.zip.sig`) made with the plugin catalog key; verify it with `plugin-catalog verify-file` and `Plugins/catalog-public-key.txt` (`be43092`).
+- `plugin-catalog sign-file` and `verify-file` commands that sign and verify any regular file up to 512 MiB (`be43092`).
+
+### Changed
+- `release.yml` builds `plugin-catalog`, signs the release zip and checks the signature against the committed public key before upload. Without the `PLUGIN_CATALOG_SIGNING_KEY` secret, or with a secret that does not match, the release is published unsigned with a warning. Apple `codesign` and notarization are unchanged (`be43092`).
+
+### Security
+- The signing key reaches only the signing step as an environment value. `sign-file` refuses symbolic links, directories and oversized files, and prints no key material. A fitness test reports a key in a `run` line, a missing verification or a `pull_request` trigger in `release.yml` (`be43092`).
+
 ## [Unreleased] - 2026-12-22 UTC
 Branch: main | Commit: afee5bb | Spec: 048-fitness-test-support-and-size-report
 

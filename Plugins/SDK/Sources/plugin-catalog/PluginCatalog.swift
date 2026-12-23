@@ -6,6 +6,7 @@ import SwiftEditPluginProtocol
 enum CatalogError: Error, Equatable, CustomStringConvertible {
     case tooLarge, malformed, invalidID, invalidVersion, invalidSHA256, invalidURL, duplicateEntry
     case missingKey, invalidKey, badSignature
+    case fileTooLarge, notRegularFile
 
     var description: String {
         switch self {
@@ -18,7 +19,9 @@ enum CatalogError: Error, Equatable, CustomStringConvertible {
         case .duplicateEntry: "the same plugin version appears twice"
         case .missingKey: "PLUGIN_CATALOG_SIGNING_KEY is not set"
         case .invalidKey: "key is not a base64 32-byte Ed25519 key"
-        case .badSignature: "signature does not match the catalog"
+        case .badSignature: "signature does not match the signed bytes"
+        case .fileTooLarge: "file larger than 512 MiB"
+        case .notRegularFile: "input is not a regular file"
         }
     }
 }
@@ -129,6 +132,20 @@ enum CatalogSigner {
               key.isValidSignature(bytes, for: catalog) else {
             throw .badSignature
         }
+    }
+}
+
+/// Input of `sign-file` / `verify-file`: release archives are larger than the 1 MiB catalog limit, so they get
+/// their own ceiling. Only regular files are read, never through a symbolic link (`SEC-003`, `API-005`).
+enum SigningInput {
+    static let maximumByteCount = 512 * 1024 * 1024
+
+    static func read(_ url: URL, limit: Int = maximumByteCount) throws -> Data {
+        // attributesOfItem does not follow a final symbolic link, so a link reports .typeSymbolicLink here.
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        guard attributes[.type] as? FileAttributeType == .typeRegular else { throw CatalogError.notRegularFile }
+        guard let size = attributes[.size] as? Int, size <= limit else { throw CatalogError.fileTooLarge }
+        return try Data(contentsOf: url, options: .mappedIfSafe)
     }
 }
 
